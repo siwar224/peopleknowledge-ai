@@ -9,8 +9,9 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -20,6 +21,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env", env_file_encoding="utf-8", extra="ignore"
     )
+
+    rag_mode: Literal["local", "integration"] = "local"
 
     # Vector database. Empty QDRANT_URL = local embedded mode (the folder below).
     qdrant_path: Path = PROJECT_ROOT / "datasets" / "indexes" / "qdrant"
@@ -42,7 +45,13 @@ class Settings(BaseSettings):
     # Never download a model from the API: a missing model is an error, not a 2 GB surprise.
     hf_hub_offline: bool = True
 
-    # Answer generation through a local OpenAI-compatible llama.cpp server.
+    # Answer generation through Gemini or a local OpenAI-compatible server.
+    llm_provider: Literal["local", "gemini"] = "local"
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_max_tokens: int = Field(default=2048, ge=1)
+
+    # Local llama.cpp settings. Timeout is shared by both providers.
     llm_base_url: str = "http://localhost:8080/v1"
     llm_api_key: str = "local"
     llm_model: str = "qwen2.5-1.5b-instruct"
@@ -50,9 +59,20 @@ class Settings(BaseSettings):
     llm_max_tokens: int = Field(default=300, ge=1)
     llm_timeout_seconds: float = Field(default=120.0, gt=0)
 
+    # Private HR integration. A public RSA key is required to enable verification.
+    hr_jwt_public_key: str | None = None
+    hr_jwt_public_key_path: Path | None = None
+    hr_jwt_issuer: str = Field(default="peopleknowledge-hr-backend", min_length=1)
+    hr_jwt_audience: str = Field(default="peopleknowledge-rag", min_length=1)
+    access_matrix_path: Path = PROJECT_ROOT / "datasets" / "metadata" / "access_matrix.yaml"
+
     gold_path: Path = PROJECT_ROOT / "datasets" / "evaluation" / "rag_questions_gold.jsonl"
     rules_path: Path = PROJECT_ROOT / "datasets" / "metadata" / "canonical_policy_rules.yaml"
     company_profile_path: Path = PROJECT_ROOT / "datasets" / "metadata" / "company_profile.yaml"
+    # Every answer of the API is appended here (never rewritten), for the evaluation dashboard.
+    answer_history_path: Path = (
+        PROJECT_ROOT / "datasets" / "evaluation" / "answer_history.jsonl"
+    )
 
     def apply_hugging_face_environment(self) -> None:
         """Must run BEFORE sentence-transformers is imported."""

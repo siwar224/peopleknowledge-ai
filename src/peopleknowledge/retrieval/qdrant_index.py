@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -169,6 +169,25 @@ def sync_chunks(
     return report
 
 
+def document_filter(
+    include_archived: bool, allowed_versions: Collection[str] | None = None
+) -> models.Filter | None:
+    must = []
+    if not include_archived:
+        must.append(
+            models.FieldCondition(
+                key="document.lifecycle_status", match=models.MatchValue(value="active")
+            )
+        )
+    if allowed_versions is not None:
+        must.append(
+            models.FieldCondition(
+                key="document.version_id", match=models.MatchAny(any=sorted(allowed_versions))
+            )
+        )
+    return models.Filter(must=must) if must else None
+
+
 def search(
     client: QdrantClient,
     collection: str,
@@ -176,22 +195,16 @@ def search(
     question: str,
     limit: int = 5,
     include_archived: bool = False,
+    *,
+    allowed_versions: Collection[str] | None = None,
 ) -> list[models.ScoredPoint]:
-    """The chunks closest to the question. Archived documents are left out by default."""
-
-    query_filter = None
-    if not include_archived:
-        query_filter = models.Filter(
-            must=[
-                models.FieldCondition(
-                    key="document.lifecycle_status", match=models.MatchValue(value="active")
-                )
-            ]
-        )
+    """The closest chunks within the supplied document versions and lifecycle."""
+    if allowed_versions is not None and not allowed_versions:
+        return []
     return client.query_points(
         collection,
         query=embedder.embed_query(question),
-        query_filter=query_filter,
+        query_filter=document_filter(include_archived, allowed_versions),
         limit=limit,
         with_payload=True,
     ).points

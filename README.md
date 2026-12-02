@@ -2,7 +2,7 @@
 
 **A grounded HR assistant built on Retrieval-Augmented Generation (RAG).** Employees ask their HR questions in plain language and receive a short answer, the exact policy sections it comes from, and an honest *"not found"* when the documents do not say.
 
-The whole system runs **locally and free of charge**: local embeddings (`BAAI/bge-m3`), a local vector database (Qdrant) and a local language model (Qwen 2.5 served by `llama.cpp`). No document ever leaves the machine.
+The app uses local embeddings (`BAAI/bge-m3`) and local Qdrant by default. Answer generation can use Gemini or run locally with Qwen 2.5 through `llama.cpp`. Gemini receives the question, any supplied profile fields, and the retrieved policy excerpts in its prompt.
 
 ![Python](https://img.shields.io/badge/python-3.11+-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)
@@ -48,13 +48,14 @@ The project is also a learning ground for building RAG *properly*: measured with
 
 | Capability | Details |
 |---|---|
-| **Answer HR questions with sources** | `POST /api/answer` retrieves the relevant sections, asks the local model for a grounded answer and returns it with the cited documents (id, version, section). |
+| **Answer HR questions with sources** | `POST /api/answer` retrieves the relevant sections, asks the configured model for a grounded answer and returns it with the cited documents (id, version, section). |
 | **Refuse to guess** | Every answer has a status: `complete`, `partial` (some detail is missing or a profile attribute is unknown) or `not_found`. |
 | **Trusted citations** | Sources are given to the model as short labels (`S1`, `S2`…). The model may only cite labels it actually received; any other label is rejected, and the application maps labels back to the real documents itself. |
 | **Version awareness** | Archived policies are excluded by default and only used for historical questions. Each source shows its validity dates and what replaced it. |
 | **Profile-aware answers** | The employee's context (department, job family, contract type, probation, seniority) is passed explicitly; the model is told never to infer a missing value. |
 | **Semantic search** | `POST /api/search` returns the closest chunks with their scores, for inspection and debugging. |
-| **Built-in test page** | A web page at `/` to ask a free question or pick one of the 32 gold questions, then compare the generated answer, the expected answer and the retrieved evidence. |
+| **Employee assistant** | A web page at `/` with only what an employee needs: profile, question, answer and the documents used. |
+| **Evaluation dashboard** | A page at `/dashboard` that runs the 32 gold questions and compares, for each, the expected answer and the model's answer, with automatic checks and retrieved evidence. Every answer of the API is saved, so no run is lost. |
 | **Measurable quality** | Scripts compute retrieval metrics (hit@k, MRR, useful@k, forbidden sources) on the gold questions. |
 
 ## How it works
@@ -75,7 +76,7 @@ flowchart LR
         E --> R
         R --> S["Context builder<br/>labels S1, S2…"]
         S --> P["Grounded prompt"]
-        P --> L["Local LLM<br/>Qwen 2.5 · llama.cpp"]
+        P --> L["Generation<br/>Gemini or local Qwen"]
         L --> V["Validation<br/>JSON + allowed citations"]
         V --> O["Answer · status · sources"]
     end
@@ -187,7 +188,7 @@ The checks run on **every answer of the web page** (generic checks for a free qu
 | Parsing | pdfplumber, python-docx, csv | Layout-aware PDF extraction (fonts, tables) |
 | Embeddings | `BAAI/bge-m3` via sentence-transformers | Free, local, strong on French, 8k-token input |
 | Vector store | Qdrant (embedded mode) | Payload filtering; same code works with a Qdrant server |
-| LLM | Qwen 2.5 1.5B Instruct via `llama.cpp` | Runs on a CPU laptop; OpenAI-compatible API |
+| LLM | Gemini 3.5 Flash-Lite or Qwen 2.5 1.5B Instruct via `llama.cpp` | Both use an OpenAI-compatible API |
 | Quality | pytest (249 tests), ruff | Synthetic fixtures prove the parsers are generic |
 
 ## Project structure
@@ -237,9 +238,19 @@ python scripts/index_chunks.py       # chunks -> embeddings -> Qdrant
 
 Each runner only rewrites what changed and can be rerun safely.
 
-### 3. Start the language model
+### 3. Choose the generation provider
 
-Run a `llama.cpp` server with a Qwen 2.5 Instruct GGUF model, exposing the OpenAI-compatible API on `http://localhost:8080/v1` (configurable in `.env`). In a **separate terminal** (it must stay open):
+For Gemini, edit the project's `.env` file:
+
+```dotenv
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=your_key_here
+GEMINI_MODEL=gemini-3.5-flash-lite
+```
+
+Replace `your_key_here` with your key, or omit that line and set `GEMINI_API_KEY` in the environment. Gemini only needs the application server in step 4. Restart the API after changing providers.
+
+For local Qwen, set `LLM_PROVIDER=local` in `.env`. Keep the existing `LLM_BASE_URL` and `LLM_MODEL` settings and start `llama.cpp` in a separate terminal:
 
 ```powershell
 winget install ggml.llamacpp      # once
@@ -250,13 +261,13 @@ llama-server -hf Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M --port 8080 --alias qwen
 
 ### 4. Run the assistant
 
-In a second terminal:
+From the project directory:
 
 ```powershell
 python -m uvicorn peopleknowledge.api.main:app --port 8000
 ```
 
-Open <http://localhost:8000> for the test page, or <http://localhost:8000/docs> for the interactive API documentation. If port 8000 is taken, use another one (`--port 8002`). Choose a scenario in "Question de référence" and ask it: the "Évaluation automatique" panel under the answer shows the checks. The first question takes about a minute (the embedding model loads), then each answer takes 10 to 60 s on a laptop CPU.
+Open <http://localhost:8000> for the employee assistant, <http://localhost:8000/dashboard> for the evaluation dashboard, or <http://localhost:8000/docs> for the interactive API documentation. If port 8000 is taken, use another one (`--port 8002`). In the dashboard, click a question to compare the expected answer with the model's, or evaluate all the questions in one click. Every answer is saved in `datasets/evaluation/answer_history.jsonl` (not versioned). The first question loads the embedding model and can take about a minute. Local Qwen can then take 10 to 60 s per answer on a laptop CPU.
 
 The local Qdrant index can be opened by one program at a time: stop the API before running `index_chunks.py` or `evaluate_retrieval.py` without `--api-url`.
 
@@ -266,7 +277,7 @@ The local Qdrant index can be opened by one program at a time: stop the API befo
 python scripts/validate_gold.py                       # check the gold questions against the corpus
 python scripts/evaluate_retrieval.py --label baseline # retrieval metrics
 python scripts/evaluate_generation.py --label baseline                      # generation, via the running API
-python scripts/evaluate_generation.py --mode oracle --label baseline_oracle # generation alone (llama-server only)
+python scripts/evaluate_generation.py --mode oracle --label baseline_oracle # direct to the configured model
 python -m pytest                                      # 292 tests
 python -m ruff check .
 ```
@@ -300,6 +311,7 @@ POST /api/answer
 ## Key design decisions
 
 - **One section, one chunk.** Measured first: the median section is 92 tokens and only one exceeds 512. Policy rules stay whole instead of being cut at an arbitrary size.
+- **BGE-M3 as the embedding model.** `BAAI/bge-m3` (set in `src/peopleknowledge/config.py`) embeds the chunks at indexing time and the question at search time, with the same model, so both land in the same vector space. Chosen because it is free, local, multilingual (the corpus is in French) and built for retrieval, with an 8,192-token input limit (chunks are at most 512). It runs on CPU through Sentence Transformers and only its dense output (1,024 dimensions) is used; its sparse output is not. Multilingual E5 would also fit and could be compared; English-only models and SPLADE (a sparse, mostly English model) do not.
 - **The breadcrumb is embedded with the text.** A two-line exception means nothing alone; with its document and section titles it is retrievable.
 - **Archived documents are indexed but filtered.** History questions still work, current ones never see old rules.
 - **Generic parsers.** No company name, column name or font in the parser code; corpus conventions are configuration. Each layout rule is tested on synthetic documents that differ from the corpus.

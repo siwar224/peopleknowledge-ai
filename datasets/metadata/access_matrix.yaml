@@ -1,0 +1,14 @@
+# Portée requise par version de document. public = consultable dans la démo.
+# Une version absente de cette liste est exclue des recherches de l’API.
+- version_id: HR-001-v3.0
+  scope: public
+- version_id: HR-005-v1.2
+  scope: public
+- version_id: HR-006-v1.1
+  scope: public
+- version_id: HR-011-v2.0
+  scope: public
+- version_id: HR-013-v1.0
+  scope: public
+- version_id: HR-029-v1.0
+  scope: public

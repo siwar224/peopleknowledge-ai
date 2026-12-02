@@ -137,3 +137,53 @@ def test_summary_counts_errors_as_failures() -> None:
     assert summary.pass_rate == round(1 / 3, 3)
     assert summary.fact_coverage == 0.5
     assert summary.latency_p50_ms in {100, 300}
+
+
+def test_an_answer_in_another_language_than_the_question_fails() -> None:
+    result = run("Yes: send a medical certificate within 48 hours, it is required.")
+
+    assert result.question_language == "fr" and result.answer_language == "en"
+    assert result.wrong_language and not result.passed
+    assert any("anglais" in problem for problem in result.problems)
+
+
+def test_language_is_checked_without_gold_too_and_undecided_is_not_an_error() -> None:
+    english = evaluate_answer(
+        question_text="Combien de jours de congé ai-je par an ?",
+        status="complete",
+        answer="You get 24 days per year.",
+        cited=[],
+        prompt_user_text=PROMPT,
+        system_prompt=SYSTEM,
+    )
+    short = run("Lundi", text="Quel jour est exclu du télétravail ?")
+
+    assert english.wrong_language and english.passed is None
+    assert short.answer_language is None and not short.wrong_language
+
+
+def test_summary_counts_answers_in_the_wrong_language() -> None:
+    wrong = run("Yes: send a medical certificate within 48 hours, it is required.")
+    right = run("Oui : envoyez un certificat médical dans les 48 heures.")
+
+    assert summarize_generation("x", [wrong, right]).wrong_language == 1
+
+
+def test_a_wrong_calculation_fails_and_a_verified_one_is_not_an_invented_number() -> None:
+    prompt = "SOURCES: 24 jours par an à temps plein; exemple à 80 %. QUESTION: Je suis à 60 % ?"
+    question = "Je suis à 60 %, combien de jours ?"
+
+    good = evaluate_answer(
+        question_text=question, status="complete", answer="Vous avez 14,4 jours.", cited=[],
+        prompt_user_text=prompt, system_prompt=SYSTEM, calculations=[("24 * 60 / 100", "14.4")],
+    )
+    copied = evaluate_answer(
+        question_text=question, status="complete", answer="Vous avez 19,2 jours.", cited=[],
+        prompt_user_text=prompt, system_prompt=SYSTEM, calculations=[("24 * 80 / 100", "19.2")],
+    )
+
+    assert good.unsupported_numbers == [] and good.calculations_wrong == 0
+    assert copied.calculations_wrong == 1
+    assert any("Calcul refusé" in problem for problem in copied.problems)
+    summary = summarize_generation("x", [good, copied])
+    assert (summary.with_calculations, summary.wrong_calculations) == (2, 1)

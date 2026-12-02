@@ -18,7 +18,14 @@ For any question:
   a sum (48 + 24 = 72 hours) is not caught; the key facts check covers it;
 - prompt leak: the answer is text copied from the system prompt (the Q016 bug,
   "A supported answer.");
-- repeated question: the answer starts by copying the question.
+- repeated question: the answer starts by copying the question;
+- language: the answer must be written in the language of the question
+  (language.py; a French question answered in English fails);
+- calculations: every computation the model lists is recomputed and its inputs
+  checked (calculations.py); a wrong one fails. A verified result is not an
+  "unsupported number";
+- copied example: when the question states a percentage, reusing the figures
+  of an example written for another percentage fails.
 
 Nothing here calls a model, Qdrant or the generation package: values come in,
 a verdict comes out, so the API and scripts/evaluate_generation.py share it.
@@ -32,6 +39,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from ..language import Language, detect_language
+from .calculations import (
+    CalculationCheck,
+    check_calculations,
+    copied_example_numbers,
+    verified_numbers_text,
+)
 from .gold import GoldQuestion, Source
 from .key_facts import TermVocabulary, derive_key_facts, extract_numbers, fact_present
 
@@ -66,6 +80,13 @@ class GenerationEvaluation(BaseModel):
     unsupported_numbers: list[str] = Field(default_factory=list)
     prompt_leak: bool = False
     repeats_question: bool = False
+    question_language: Language | None = None
+    answer_language: Language | None = None
+    wrong_language: bool = False  # both languages known and different
+    calculations: list[CalculationCheck] = Field(default_factory=list)
+    calculations_wrong: int = 0
+    # figures of a worked example for ANOTHER percentage than the question's
+    copied_example_numbers: list[str] = Field(default_factory=list)
     passed: bool | None = None  # None without a gold question
     problems: list[str] = Field(default_factory=list)  # short French explanations for the UI
 
@@ -142,16 +163,52 @@ def evaluate_answer(
     gold: GoldQuestion | None = None,
     rules: dict[str, Any] | None = None,
     vocabulary: TermVocabulary | None = None,
+    calculations: Iterable[tuple[str, str]] = (),
 ) -> GenerationEvaluation:
-    """All checks of one answer. ``prompt_user_text`` = what the model was given."""
+    """All checks of one answer. ``prompt_user_text`` = what the model was given;
+    ``calculations`` = the (expression, result) pairs the model listed."""
 
+    question_language = detect_language(question_text)
+    answer_language = detect_language(answer)
+    checks = check_calculations(calculations, prompt_text=prompt_user_text, question=question_text)
+    wrong_calculations = [check for check in checks if not check.verified]
+    proven = verified_numbers_text(checks)
     result = GenerationEvaluation(
         status=status,
-        unsupported_numbers=unsupported_numbers(answer, prompt_user_text),
+        unsupported_numbers=unsupported_numbers(answer, f"{prompt_user_text}\n{proven}"),
+        calculations=checks,
+        calculations_wrong=len(wrong_calculations),
+        copied_example_numbers=[
+            n
+            for n in copied_example_numbers(
+                answer, prompt_text=prompt_user_text, question=question_text
+            )
+            if n not in proven.split()
+        ],
         prompt_leak=leaks_prompt(answer, system_prompt),
         repeats_question=repeats_question(answer, question_text),
+        question_language=question_language,
+        answer_language=answer_language,
+        wrong_language=bool(
+            question_language and answer_language and question_language != answer_language
+        ),
     )
-    problems: list[str] = []
+    problems: list[str] = [
+        f"Calcul refusé : {check.expression} = {check.result} ({check.problem})."
+        for check in wrong_calculations
+    ]
+    if result.copied_example_numbers:
+        problems.append(
+            "Exemple recopié : "
+            + ", ".join(result.copied_example_numbers)
+            + " vient d'un exemple écrit pour un autre pourcentage que celui de la question."
+        )
+    if result.wrong_language:
+        names = {"fr": "français", "en": "anglais"}
+        problems.append(
+            f"Réponse en {names[answer_language]} alors que la question est en "
+            f"{names[question_language]}."
+        )
     if result.prompt_leak:
         problems.append("La réponse est un texte recopié du prompt système.")
     if result.repeats_question:
@@ -191,6 +248,9 @@ def evaluate_answer(
         and not sources.forbidden_cited
         and not result.unsupported_numbers
         and not result.prompt_leak
+        and not result.wrong_language
+        and not result.calculations_wrong
+        and not result.copied_example_numbers
     )
     return result.model_copy(
         update={
@@ -234,6 +294,10 @@ class GenerationSummary(BaseModel):
     forbidden_cited: int
     unsupported_numbers: int  # answers with at least one
     prompt_leaks: int
+    wrong_language: int = 0  # answers not in the language of the question
+    with_calculations: int = 0  # answers listing at least one calculation
+    wrong_calculations: int = 0  # answers with at least one refused calculation
+    copied_examples: int = 0  # answers reusing an example's figures for another percentage
     latency_p50_ms: int | None
     latency_p95_ms: int | None
 
@@ -260,6 +324,10 @@ def summarize_generation(
         forbidden_cited=sum(bool(e.sources and e.sources.forbidden_cited) for e in done),
         unsupported_numbers=sum(bool(e.unsupported_numbers) for e in done),
         prompt_leaks=sum(e.prompt_leak for e in done),
+        wrong_language=sum(e.wrong_language for e in done),
+        with_calculations=sum(bool(e.calculations) for e in done),
+        wrong_calculations=sum(bool(e.calculations_wrong) for e in done),
+        copied_examples=sum(bool(e.copied_example_numbers) for e in done),
         latency_p50_ms=_percentile(latencies_ms or [], 0.5),
         latency_p95_ms=_percentile(latencies_ms or [], 0.95),
     )

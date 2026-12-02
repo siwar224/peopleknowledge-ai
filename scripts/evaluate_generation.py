@@ -3,12 +3,13 @@
 Two modes, to tell retrieval errors from generation errors:
 
 - ``e2e`` (default): the whole system. Each question goes through a RUNNING API
-  (POST /api/answer with its gold_id), exactly like the test page; the API
-  retrieves, generates and evaluates. Start uvicorn and llama-server first.
+  (POST /api/answer with its gold_id), exactly like the evaluation dashboard;
+  the API retrieves, generates, evaluates and saves the run in its answer
+  history. Start uvicorn with the configured generation provider first.
 - ``oracle``: the generation ALONE. The model receives the gold's expected (and
   acceptable) sources, read from the chunk files, instead of Qdrant results.
-  Only llama-server is needed. If oracle is bad, the prompt or the model is the
-  problem; if oracle is good but e2e is bad, the retrieval is.
+  It calls the configured provider directly. If oracle is bad, the prompt or
+  the model is the problem; if oracle is good but e2e is bad, the retrieval is.
 
 Indicators (see evaluation/generation_eval.py): pass rate, status, key facts
 coverage, source recall / precision, forbidden sources, numbers absent from the
@@ -121,8 +122,10 @@ def oracle_runner(
             gold=question,
             rules=rules,
             vocabulary=vocabulary,
+            calculations=[(c.expression, c.result) for c in result.answer.calculations],
         )
         return {
+            "model": result.model,
             "status": result.answer.status,
             "answer": result.answer.answer,
             "citations": [source.model_dump() for source in cited],
@@ -159,12 +162,18 @@ def api_runner(api_url: str, limit: int, day: date, post_json=http_post_json) ->
                 "limit": limit,
                 "include_archived": question.category == "history",
                 "gold_id": question.id,
+                "origin": "script",  # the API saves the run; the dashboard shows it too
             },
         )
+        # A blocked answer (invented figure) is judged on what the MODEL wrote, not on
+        # the safe message the employee saw.
+        model = data.get("guardrail") or data
         return {
-            "status": data["status"],
-            "answer": data["answer"],
-            "citations": [citation["source"] for citation in data["citations"]],
+            "model": data.get("model"),
+            "status": model["status"],
+            "answer": model["answer"],
+            "citations": [citation["source"] for citation in model["citations"]],
+            "blocked": data.get("guardrail") is not None,
             "context_sources": data["retrieved_count"],
             "elapsed_ms": data["timing"]["total_ms"],
             "evaluation": data["evaluation"],
@@ -217,12 +226,16 @@ def fmt(value: float | None) -> str:
 
 def print_report(overall: GenerationSummary, by_category: list[GenerationSummary], records) -> None:
     header = f"{'':<22}{'n':>4}{'pass':>7}{'status':>8}{'facts':>7}{'recall':>8}{'prec.':>7}"
-    print("\n" + header + f"{'forbid':>8}{'unsrc':>7}{'leak':>6}{'err':>5}")
+    print(
+        "\n" + header
+        + f"{'forbid':>8}{'unsrc':>7}{'leak':>6}{'lang':>6}{'calc':>6}{'calc✗':>7}{'err':>5}"
+    )
     for s in [overall, *by_category]:
         print(
             f"{s.label:<22}{s.questions:>4}{fmt(s.pass_rate):>7}{fmt(s.status_ok):>8}"
             f"{fmt(s.fact_coverage):>7}{fmt(s.source_recall):>8}{fmt(s.source_precision):>7}"
-            f"{s.forbidden_cited:>8}{s.unsupported_numbers:>7}{s.prompt_leaks:>6}{s.errors:>5}"
+            f"{s.forbidden_cited:>8}{s.unsupported_numbers:>7}{s.prompt_leaks:>6}"
+            f"{s.wrong_language:>6}{s.with_calculations:>6}{s.wrong_calculations:>7}{s.errors:>5}"
         )
     if overall.latency_p50_ms is not None:
         p50, p95 = overall.latency_p50_ms / 1000, (overall.latency_p95_ms or 0) / 1000
@@ -250,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--category", default="", help="only one category, e.g. csv_only")
     parser.add_argument("--api-url", default="http://localhost:8000", help="e2e: the running API")
     parser.add_argument("--limit", type=int, default=10, help="e2e: chunks given to the model")
-    parser.add_argument("--temperature", type=float, default=0.0, help="oracle: 0 = repeatable")
+    parser.add_argument("--temperature", type=float, default=0.0, help="local oracle only")
     parser.add_argument("--chunks-dir", type=Path, default=DEFAULT_CHUNKS_DIR)
     parser.add_argument("--results-dir", type=Path, default=DEFAULT_RESULTS_DIR)
     arguments = parser.parse_args(argv)
@@ -267,25 +280,25 @@ def main(argv: list[str] | None = None) -> int:
     rules = yaml.safe_load(settings.rules_path.read_text(encoding="utf-8"))
     day = reference_date(rules)
 
+    model_name = None
+    temperature = None
     if arguments.mode == "oracle":
         chunks = load_chunks(arguments.chunks_dir)
         if not chunks:
             print(f"ERROR: no chunk in {arguments.chunks_dir} (run scripts/chunk_documents.py).")
             return 1
-        generator = OpenAICompatibleGenerator(
-            base_url=settings.llm_base_url,
-            api_key=settings.llm_api_key,
-            model=settings.llm_model,
-            temperature=arguments.temperature,
-            max_tokens=settings.llm_max_tokens,
-            timeout_seconds=settings.llm_timeout_seconds,
-        )
+        try:
+            generator = OpenAICompatibleGenerator.from_settings(
+                settings, local_temperature=arguments.temperature
+            )
+        except (GenerationError, ValueError) as error:
+            print(f"ERROR: {error}")
+            return 1
         profile = yaml.safe_load(settings.company_profile_path.read_text(encoding="utf-8"))
         runner = oracle_runner(generator, chunks, rules, day, TermVocabulary.from_profile(profile))
-        print(
-            f"oracle mode: {settings.llm_model} at {settings.llm_base_url},"
-            f" temperature {arguments.temperature}"
-        )
+        model_name = generator.model
+        temperature = generator.temperature
+        print(f"oracle mode: {model_name} at {generator.base_url}")
     else:
         runner = api_runner(arguments.api_url, arguments.limit, day)
         print(
@@ -293,6 +306,10 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     records = run_all(questions, runner)
+    if arguments.mode == "e2e":
+        models = {record["model"] for record in records if record.get("model")}
+        if len(models) == 1:
+            model_name = models.pop()
     label = arguments.label or f"{arguments.mode}_{datetime.now():%Y%m%d_%H%M}"
     overall, by_category = summaries(label, records)
     print_report(overall, by_category, records)
@@ -304,9 +321,9 @@ def main(argv: list[str] | None = None) -> int:
             {
                 "settings": {
                     "mode": arguments.mode,
-                    "model": settings.llm_model,
+                    "model": model_name,
                     "limit": arguments.limit if arguments.mode == "e2e" else None,
-                    "temperature": arguments.temperature if arguments.mode == "oracle" else None,
+                    "temperature": temperature,
                     "reference_date": day.isoformat(),
                     "run_at": datetime.now().isoformat(timespec="seconds"),
                 },

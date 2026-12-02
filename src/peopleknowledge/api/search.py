@@ -26,6 +26,7 @@ from ..retrieval.embeddings import Embedder
 from ..retrieval.profile_filter import ProfileVocabulary
 from ..retrieval.reranker import CrossEncoderReranker
 from ..retrieval.retriever import RetrievalOptions, Retriever
+from .document_access import accessible_versions, get_document_access
 
 router = APIRouter(prefix="/api", tags=["search"])
 
@@ -145,7 +146,9 @@ def to_result(rank: int, score: float, payload: dict[str, Any]) -> SearchResult:
 
 @router.post("/search")
 def search_chunks(
-    body: SearchRequest, service: Annotated[SearchService, Depends(get_search_service)]
+    body: SearchRequest,
+    access: Annotated[dict[str, str], Depends(get_document_access)],
+    service: Annotated[SearchService, Depends(get_search_service)],
 ) -> SearchResponse:
     started = time.perf_counter()
     try:
@@ -155,6 +158,7 @@ def search_chunks(
                 limit=body.limit,
                 include_archived=body.include_archived,
                 user_context=body.user_context.model_dump(exclude_none=True),
+                allowed_versions=accessible_versions(access),
             )
     except OSError as error:  # model not in the Hugging Face cache (downloads are disabled)
         raise HTTPException(

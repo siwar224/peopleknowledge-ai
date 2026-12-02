@@ -14,15 +14,16 @@ With every option off, the result is exactly the former ``qdrant_index.search``.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import Any
 
-from qdrant_client import QdrantClient
+from qdrant_client import QdrantClient, models
 
 from .embeddings.base import Embedder
 from .keyword_index import KeywordIndex, reciprocal_rank_fusion
 from .profile_filter import ProfileVocabulary, apply_profile
-from .qdrant_index import search
+from .qdrant_index import document_filter, search
 from .reranker import Reranker
 
 
@@ -50,11 +51,18 @@ class RetrievalOptions:
         return "+".join(parts)
 
 
-def _all_payloads(client: QdrantClient, collection: str) -> list[dict[str, Any]]:
+def _all_payloads(
+    client: QdrantClient, collection: str, query_filter: models.Filter | None = None
+) -> list[dict[str, Any]]:
     payloads, offset = [], None
     while True:
         points, offset = client.scroll(
-            collection, limit=256, offset=offset, with_payload=True, with_vectors=False
+            collection,
+            scroll_filter=query_filter,
+            limit=256,
+            offset=offset,
+            with_payload=True,
+            with_vectors=False,
         )
         payloads.extend(point.payload or {} for point in points)
         if offset is None:
@@ -87,7 +95,11 @@ class Retriever:
         limit: int = 5,
         include_archived: bool = False,
         user_context: dict[str, Any] | None = None,
+        *,
+        allowed_versions: Collection[str] | None = None,
     ) -> list[Hit]:
+        if allowed_versions is not None and not allowed_versions:
+            return []
         options = self.options
         staged = options.hybrid or options.profile or self.reranker is not None
         pool = max(limit, options.candidates) if staged else limit
@@ -101,13 +113,20 @@ class Retriever:
                 question,
                 limit=pool,
                 include_archived=include_archived,
+                allowed_versions=allowed_versions,
             )
         ]
         hits = dense
         if options.hybrid:
+            # Build the scoped keyword index from authorised payloads only.
+            if allowed_versions is None:
+                index = self.keyword_index
+            else:
+                query_filter = document_filter(include_archived, allowed_versions)
+                index = KeywordIndex(_all_payloads(self.client, self.collection, query_filter))
             keyword = [
                 Hit(score, payload)
-                for score, payload in self.keyword_index.search(question, pool, include_archived)
+                for score, payload in index.search(question, pool, include_archived)
             ]
             by_id = {hit.payload["chunk_id"]: hit.payload for hit in [*keyword, *dense]}
             fused = reciprocal_rank_fusion(
@@ -117,7 +136,7 @@ class Retriever:
                 Hit(score, by_id[chunk_id])
                 for chunk_id, score in sorted(fused.items(), key=lambda item: -item[1])
             ][:pool]
-        if self.reranker is not None:
+        if self.reranker is not None and hits:
             scores = self.reranker.score(question, [hit.payload.get("text", "") for hit in hits])
             hits = sorted(
                 (Hit(score, hit.payload) for score, hit in zip(scores, hits, strict=True)),

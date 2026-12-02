@@ -109,3 +109,38 @@ def test_api_runner_sends_the_gold_id_and_reads_the_api_evaluation() -> None:
     assert body["gold_id"] == "Q001" and body["include_archived"] is True
     assert body["reference_date"] == "2026-11-04"
     assert record["evaluation"]["passed"] is True and record["elapsed_ms"] == 1200
+
+
+def test_api_runner_keeps_the_model_answer_of_a_blocked_run() -> None:
+    def fake_post(url: str, body: dict) -> dict:
+        return {
+            "status": "not_found",
+            "answer": "Je n'ai pas trouvé d'information fiable sur ce point dans les documents RH.",
+            "citations": [],
+            "guardrail": {
+                "reason": "unsupported_numbers",
+                "unsupported_numbers": ["35000"],
+                "status": "complete",
+                "answer": "35 000 euros brut par an.",
+                "citations": [{"source": {"document_id": "HR-001", "section": "2.1"}}],
+            },
+            "retrieved_count": 5,
+            "timing": {"total_ms": 1000},
+            "evaluation": {"passed": False},
+        }
+
+    question = GoldQuestion.model_validate(
+        {
+            "id": "Q006",
+            "question": "Quel est le salaire ?",
+            "expected_sources": [],
+            "expected_answer": "Pas dans les documents.",
+            "category": "unanswerable",
+            "difficulty": "easy",
+        }
+    )
+    record = api_runner("http://api/", 5, date(2026, 11, 4), post_json=fake_post)(question)
+
+    assert record["answer"] == "35 000 euros brut par an." and record["status"] == "complete"
+    assert record["blocked"] is True
+    assert record["citations"] == [{"document_id": "HR-001", "section": "2.1"}]

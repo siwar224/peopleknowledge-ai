@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PeopleKnowledge · Assistant RH</title>
+<style>
+  :root {
+    --ink: #14213d; --ink-2: #2a3d63; --muted: #5e6b80; --line: #d8dee6; --line-soft: #e8ecf1;
+    --paper: #f3f5f4; --surface: #ffffff; --teal: #1f7a63; --teal-soft: #e3f2ec;
+    --amber: #95580a; --amber-soft: #fbf0dc; --red: #a8323f; --red-soft: #fbe9eb;
+    --display: Bahnschrift, "DIN Alternate", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    --text: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); }
+  body { margin: 0; color: var(--ink); font: 16px/1.6 var(--text); }
+  button, textarea, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid rgba(31,122,99,.35); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  .page { max-width: 760px; margin: 0 auto; padding: 0 20px 64px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 28px 0 22px; }
+  .brand { font: 600 22px/1.1 var(--display); letter-spacing: .01em; }
+  .brand small { display: block; margin-top: 4px; font: 400 13px var(--text); color: var(--muted); letter-spacing: 0; }
+  .private { font-size: 13px; color: var(--teal); }
+
+  .profile { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 12px 0; }
+  .profile-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
+  .profile-summary { color: var(--muted); }
+  .profile-summary strong { color: var(--ink); font-weight: 600; }
+  .link-button { border: 0; background: none; padding: 4px 0; color: var(--ink-2); font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  .profile-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-top: 14px; }
+  .profile-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+  .profile-form select, .profile-form input { min-height: 40px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 6px 10px; }
+
+  h1 { margin: 40px 0 18px; font: 600 clamp(30px, 5vw, 44px)/1.08 var(--display); letter-spacing: -.01em; max-width: 22ch; }
+  .composer { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+  .composer:focus-within { border-color: var(--ink-2); }
+  textarea { display: block; width: 100%; min-height: 96px; resize: vertical; border: 0; border-radius: 10px; background: transparent; padding: 16px 18px 6px; font-size: 17px; }
+  textarea:focus { outline: none; }
+  textarea::placeholder { color: #8a95a7; }
+  .composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px 10px 18px; }
+  .history-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .history-toggle input { accent-color: var(--teal); }
+  .send { min-height: 42px; border: 0; border-radius: 7px; padding: 0 20px; background: var(--ink); color: #fff; font-weight: 600; }
+  .send:hover { background: var(--ink-2); }
+  .send:disabled { opacity: .6; cursor: wait; }
+
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .example { border: 1px solid var(--line); border-radius: 999px; background: transparent; padding: 6px 13px; font-size: 14px; color: var(--ink-2); }
+  .example:hover { background: var(--surface); }
+
+  .working { display: flex; align-items: center; gap: 10px; margin-top: 22px; color: var(--muted); font-size: 14px; }
+  .dots span { display: inline-block; width: 6px; height: 6px; margin-right: 3px; border-radius: 50%; background: var(--teal); animation: pulse 1.2s infinite ease-in-out; }
+  .dots span:nth-child(2) { animation-delay: .15s; } .dots span:nth-child(3) { animation-delay: .3s; }
+  @keyframes pulse { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+
+  .thread { margin-top: 34px; display: grid; gap: 22px; }
+  .turn { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 22px 24px; }
+  .turn.fresh { animation: arrive .35s ease-out; }
+  @keyframes arrive { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .turn-question { margin: 0; font: 600 18px/1.35 var(--display); letter-spacing: 0; }
+  .turn-when { margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+  .turn-answer { margin: 16px 0 0; font-size: 16.5px; white-space: pre-line; }
+  .notice { margin-top: 14px; padding: 10px 14px; border-radius: 6px; font-size: 14px; }
+  .notice.partial { background: var(--amber-soft); color: var(--amber); }
+  .notice.not_found { background: var(--red-soft); color: var(--red); }
+  .notice.error { background: var(--red-soft); color: var(--red); }
+  .docs { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+  .docs-title { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .doc { display: flex; gap: 12px; padding: 7px 0; font-size: 14px; }
+  .doc-ref { flex: none; min-width: 92px; font: 600 13px var(--display); color: var(--teal); padding-top: 1px; }
+  .doc-name { font-weight: 600; }
+  .doc-where { color: var(--muted); }
+  .doc-old { color: var(--amber); font-size: 13px; }
+
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 16px; font-size: 12.5px; color: var(--muted); }
+  footer a { color: var(--muted); }
+
+  @media (max-width: 560px) {
+    header { flex-direction: column; gap: 6px; }
+    .composer-bar { flex-direction: column; align-items: stretch; }
+    .send { width: 100%; }
+    .turn { padding: 18px; }
+    .doc { flex-direction: column; gap: 0; }
+    footer { flex-direction: column; }
+  }
+  @media (prefers-reduced-motion: reduce) { .turn.fresh, .dots span { animation: none; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div class="brand">PeopleKnowledge<small>L’assistant RH de NovaTech Solutions</small></div>
+    <span class="private">Vos questions restent sur cet ordinateur</span>
+  </header>
+
+  <section class="profile" aria-label="Votre profil">
+    <div class="profile-line">
+      <span id="profile-summary" class="profile-summary">Profil non renseigné : les réponses resteront générales.</span>
+      <button id="profile-toggle" class="link-button" type="button" aria-expanded="false" aria-controls="profile-form">Modifier mon profil</button>
+    </div>
+    <div id="profile-form" class="profile-form" hidden>
+      <label>Département<select id="department"></select></label>
+      <label>Poste<select id="job-family"></select></label>
+      <label>Contrat<select id="employment-type"></select></label>
+      <label>Période d’essai<select id="probation"><option value="">Non renseigné</option><option value="true">Oui</option><option value="false">Non</option></select></label>
+      <label>Ancienneté (années)<input id="seniority" type="number" min="0" inputmode="numeric"></label>
+    </div>
+  </section>
+
+  <h1>Une question sur vos congés, votre télétravail ou vos droits ?</h1>
+
+  <form id="form" class="composer">
+    <textarea id="question" required aria-label="Votre question" placeholder="Par exemple : je suis en période d’essai, puis-je poser des jours de congé ?"></textarea>
+    <div class="composer-bar">
+      <label class="history-toggle"><input type="checkbox" id="archived">Ma question porte sur une ancienne règle</label>
+      <button id="send" class="send" type="submit">Envoyer la question</button>
+    </div>
+  </form>
+  <div id="examples" class="examples" aria-label="Exemples de questions">
+    <button class="example" type="button">Combien de jours de congé ai-je par an ?</button>
+    <button class="example" type="button">Combien de jours de télétravail par semaine ?</button>
+    <button class="example" type="button">Comment poser un congé dans NovaHR ?</button>
+  </div>
+
+  <div id="working" class="working" hidden role="status"><span class="dots"><span></span><span></span><span></span></span>Recherche dans les documents RH, puis rédaction de la réponse…</div>
+
+  <section id="thread" class="thread" aria-live="polite" aria-label="Vos questions et réponses"></section>
+
+  <footer>
+    <span>NovaTech Solutions et ses documents sont fictifs. Les réponses ne décrivent pas le droit du travail tunisien.</span>
+    <a href="/dashboard">Tableau d’évaluation</a>
+  </footer>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const PROFILE_KEY = "peopleknowledge.profile";
+const state = { options: null };
+
+function el(tag, attributes = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    if (name === "class") node.className = value; else node.setAttribute(name, value);
+  }
+  for (const child of children) if (child !== null && child !== undefined && child !== false) node.append(child);
+  return node;
+}
+const option = (value, label) => el("option", { value }, label);
+
+function fill(id, items) {
+  const select = $(id);
+  const kept = select.value;
+  select.replaceChildren(option("", "Non renseigné"), ...items.map((item) => option(item.id, item.label)));
+  if (items.some((item) => item.id === kept)) select.value = kept;
+}
+function filterJobs() {
+  if (!state.options) return;
+  const department = $("department").value;
+  fill("job-family", state.options.job_families.filter((job) => !department || job.department === department || job.department === "all"));
+}
+function labelOf(list, id) { return (list || []).find((item) => item.id === id)?.label || id; }
+
+function profile() {
+  const context = {};
+  if ($("department").value) context.department = $("department").value;
+  if ($("job-family").value) context.job_family = $("job-family").value;
+  if ($("employment-type").value) context.employment_type = $("employment-type").value;
+  if ($("probation").value) context.in_probation = $("probation").value === "true";
+  if ($("seniority").value !== "") context.seniority_years = Number($("seniority").value);
+  return context;
+}
+function showProfileSummary() {
+  const context = profile();
+  const parts = [];
+  if (context.department) parts.push(labelOf(state.options?.departments, context.department));
+  if (context.job_family) parts.push(labelOf(state.options?.job_families, context.job_family));
+  if (context.employment_type) parts.push(labelOf(state.options?.employment_types, context.employment_type));
+  if (context.in_probation === true) parts.push("en période d’essai");
+  if (context.in_probation === false) parts.push("période d’essai terminée");
+  if (context.seniority_years !== undefined) parts.push(`${context.seniority_years} an${context.seniority_years > 1 ? "s" : ""} d’ancienneté`);
+  const summary = $("profile-summary");
+  summary.replaceChildren(parts.length ? el("span", {}, "Votre profil : ", el("strong", {}, parts.join(", "))) : "Profil non renseigné : les réponses resteront générales.");
+}
+function saveProfile() { localStorage.setItem(PROFILE_KEY, JSON.stringify(profile())); showProfileSummary(); }
+function restoreProfile() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(PROFILE_KEY) || "{}"); } catch { saved = {}; }
+  $("department").value = saved.department || "";
+  filterJobs();
+  $("job-family").value = saved.job_family || "";
+  $("employment-type").value = saved.employment_type || "";
+  $("probation").value = saved.in_probation === true ? "true" : saved.in_probation === false ? "false" : "";
+  $("seniority").value = saved.seniority_years ?? "";
+  showProfileSummary();
+}
+
+const NOTICES = {
+  partial: "Réponse partielle : les documents RH ne couvrent qu’une partie de votre question.",
+  not_found: "Les documents RH ne contiennent pas cette information. L’équipe RH pourra vous répondre.",
+};
+function when(date) {
+  return new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+function documentsList(citations) {
+  const seen = new Set();
+  const rows = [];
+  for (const citation of citations) {
+    const key = `${citation.source.document_id}#${citation.source.section}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const section = citation.source.section === "card" ? "fiche du document" : /^\d/.test(citation.source.section) ? `section ${citation.source.section}` : `ligne ${citation.source.section}`;
+    const where = [section, citation.pages.length ? `page${citation.pages.length > 1 ? "s" : ""} ${citation.pages.join(", ")}` : null, `version ${citation.version}`].filter(Boolean).join(", ");
+    rows.push(el("div", { class: "doc" },
+      el("span", { class: "doc-ref" }, citation.source.document_id),
+      el("span", {}, el("span", { class: "doc-name" }, citation.title), " ", el("span", { class: "doc-where" }, `(${where})`),
+        citation.lifecycle_status === "archived" ? el("div", { class: "doc-old" }, "Ancienne version, qui n’est plus en vigueur.") : null)));
+  }
+  if (!rows.length) return null;
+  return el("div", { class: "docs" }, el("p", { class: "docs-title" }, "Documents utilisés"), ...rows);
+}
+function turn({ question, date, data, error, fresh }) {
+  const card = el("article", { class: `turn${fresh ? " fresh" : ""}` },
+    el("h2", { class: "turn-question" }, question),
+    el("div", { class: "turn-when" }, when(date)));
+  if (error) {
+    card.append(el("div", { class: "notice error" }, error));
+  } else {
+    card.append(el("p", { class: "turn-answer" }, data.answer));
+    if (NOTICES[data.status]) card.append(el("div", { class: `notice ${data.status}` }, NOTICES[data.status]));
+    card.append(documentsList(data.citations));
+  }
+  return card;
+}
+
+function friendlyError(message) {
+  if (message.includes("generation server") || message.includes("GEMINI_API_KEY")) return "Le service de génération est momentanément indisponible. Réessayez dans un instant ou prévenez l’équipe technique.";
+  if (message.includes("already accessed") || message.includes("Qdrant")) return "Les documents RH sont momentanément indisponibles. Réessayez dans un instant.";
+  if (message.includes("timed out") || message.includes("Timeout")) return "La réponse a pris trop de temps. Reformulez la question plus simplement et réessayez.";
+  return `La question n’a pas pu être traitée : ${message}`;
+}
+
+async function ask(question) {
+  question = question.trim();
+  if (question.length < 2) { $("question").focus(); return; }
+  $("send").disabled = true;
+  $("working").hidden = false;
+  $("examples").hidden = true;
+  const asked = new Date();
+  try {
+    const response = await fetch("/api/answer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        question,
+        user_context: profile(),
+        reference_date: asked.toLocaleDateString("en-CA"),
+        include_archived: $("archived").checked,
+        origin: "assistant",
+      }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "requête invalide");
+    $("thread").prepend(turn({ question, date: asked, data, fresh: true }));
+    $("question").value = "";
+  } catch (error) {
+    $("thread").prepend(turn({ question, date: asked, error: friendlyError(error.message), fresh: true }));
+  } finally {
+    $("send").disabled = false;
+    $("working").hidden = true;
+  }
+}
+
+async function loadPastAnswers() {
+  const response = await fetch("/api/history?origin=assistant&limit=20");
+  if (!response.ok) return;
+  const entries = await response.json();
+  for (const entry of entries) {
+    $("thread").append(turn({
+      question: entry.request.question,
+      date: new Date(entry.created_at),
+      data: entry.response,
+      error: entry.outcome === "error" ? friendlyError(entry.error || "") : null,
+    }));
+  }
+  if (entries.length) $("examples").hidden = true;
+}
+
+async function loadOptions() {
+  const response = await fetch("/api/profile-options");
+  if (!response.ok) return;
+  state.options = await response.json();
+  fill("department", state.options.departments);
+  fill("employment-type", state.options.employment_types);
+  filterJobs();
+}
+
+$("form").addEventListener("submit", (event) => { event.preventDefault(); ask($("question").value); });
+$("question").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); ask($("question").value); }
+});
+$("examples").addEventListener("click", (event) => {
+  if (event.target.matches(".example")) { $("question").value = event.target.textContent; ask(event.target.textContent); }
+});
+$("profile-toggle").addEventListener("click", () => {
+  const form = $("profile-form");
+  form.hidden = !form.hidden;
+  $("profile-toggle").setAttribute("aria-expanded", String(!form.hidden));
+  $("profile-toggle").textContent = form.hidden ? "Modifier mon profil" : "Fermer";
+});
+$("department").addEventListener("change", () => { filterJobs(); saveProfile(); });
+for (const id of ["job-family", "employment-type", "probation", "seniority"]) $(id).addEventListener("change", saveProfile);
+
+loadOptions().catch(() => {}).finally(restoreProfile);
+loadPastAnswers().catch(() => {});
+</script>
+</body>
+</html>
