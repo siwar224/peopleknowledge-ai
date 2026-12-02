@@ -25,6 +25,7 @@ class HRTokenClaims(BaseModel):
     document_scopes: list[Annotated[str, StringConstraints(min_length=1, max_length=128)]] = Field(
         max_length=64
     )
+    contract_type: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)] | None = None
 
 
 def require_hr_token(

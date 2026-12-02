@@ -38,6 +38,10 @@ with matching values.
 Send `Authorization: Bearer <token>` with an `RS256` JWT containing `iss`, `aud`,
 `sub` (an opaque employee ID), `iat` and `exp` (integer Unix seconds, at most five
 minutes apart), and `document_scopes` (an array of scope names, which may be empty).
+For the answer endpoint, the HR backend also signs the linked employee's `contract_type`
+label when available. PeopleKnowledge resolves it against the stable IDs and aliases in
+`company_profile.yaml`. The signed label sets the employment type used in the prompt and
+retrieval. A body-supplied employment type cannot choose the contract.
 
 ### Document access
 
@@ -60,6 +64,25 @@ allowlist before returning vector hits or loading payloads for keyword ranking. 
 apply to subsequent requests without re-embedding documents because the filter uses the
 existing `document.version_id` payload field. Review old demo history separately when
 reclassifying a formerly public document, since saved answers predate policy changes.
+
+### Contract applicability
+
+For private HR answers, an access rule can also list `employment_types` for a whole
+version or `sections` for individual section numbers. Use the profile IDs and quote
+section numbers in YAML. For example:
+
+```yaml
+- version_id: HR-005-v1.2
+  scope: public
+  sections:
+    "6.1": [cdi]
+    "6.3": [cdd, stagiaire]
+```
+
+Permissions, contract applicability and policy effective dates are checked before
+both semantic and keyword retrieval. Entries without a contract restriction remain
+common. A missing or unmapped contract can use common sources. These applicability
+labels do not replace `scope` permissions. Metadata changes do not require reindexing.
 
 ### Request and response
 
@@ -85,11 +108,14 @@ The schema and bearer scheme are visible at `/docs` in local mode.
 
 `POST /api/v1/route` uses the same HR bearer token and the configured generator.
 It takes a `question`, the company's `reference_date` (`YYYY-MM-DD`), and a list of
-available policy options (`code`, `name`, `tracks_balance`). It returns a validated
-plan with `language`, `balance`, `preview`, `policy_question`, and `clarification`.
-It does not retrieve documents, persist history, or receive employee IDs or balances
-in the model prompt. The HR backend validates the plan and runs personal lookups for
-the signed-in employee. The separate `/api/v1/answer` call handles the policy question.
+available policy options (`code`, `name`, `tracks_balance`). It also accepts optional
+`conversation_history`: up to 12 earlier messages, ordered oldest first, each with
+`role` (`user` or `assistant`) and `content` (text). Omit it or send `[]` on the first
+turn. The configured model receives those messages as context for resolving follow-ups.
+The route returns a validated plan with `language`, `balance`, `preview`, `policy_question`,
+and `clarification`. It does not retrieve documents or persist conversation history.
+The HR backend validates the plan and runs personal lookups for the signed-in employee.
+The separate `/api/v1/answer` call handles the policy question.
 
 To evaluate the configured model against fixed French and English cases, run
 `python scripts/evaluate_hr_routing.py` from the PeopleKnowledge repository. This sends

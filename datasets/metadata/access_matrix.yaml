@@ -4,6 +4,13 @@
   scope: public
 - version_id: HR-005-v1.2
   scope: public
+  # Les sections non listées restent communes, dont le tableau comparatif de la section 3.
+  sections:
+    "3.1": [cdd]
+    "3.2": [stagiaire]
+    "6.1": [cdi]
+    "6.2": [cdi]
+    "6.3": [cdd, stagiaire]
 - version_id: HR-006-v1.1
   scope: public
 - version_id: HR-011-v2.0

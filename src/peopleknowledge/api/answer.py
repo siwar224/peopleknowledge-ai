@@ -25,7 +25,7 @@ import logging
 import queue
 import threading
 import time
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Mapping
 from datetime import date
 from typing import Annotated
 
@@ -49,7 +49,7 @@ from ..generation import (
 )
 from ..generation.guardrail import guard_answer
 from ..retrieval.qdrant_index import chunk_from_payload
-from .document_access import accessible_versions, get_document_access
+from .document_access import DocumentAccess, accessible_versions, get_document_access
 from .history import AnswerHistory, HistoryRequest, Origin, get_answer_history
 from .search import SearchResult, SearchService, get_search_service, to_result
 from .trace import LIVE_FEED, PipelineStep, TimingEmbedder, Tracer
@@ -211,7 +211,7 @@ def _citation(source_id: str, sources: dict[str, ContextSource]) -> AnswerCitati
 @router.post("/answer")
 def answer_question(
     body: AnswerRequest,
-    access: Annotated[dict[str, str], Depends(get_document_access)],
+    access: Annotated[DocumentAccess, Depends(get_document_access)],
     search_service: Annotated[SearchService, Depends(get_search_service)],
     generation_service: Annotated[GenerationService, Depends(get_generation_service)],
     settings: Annotated[Settings, Depends(get_settings)],
@@ -282,6 +282,8 @@ def run_answer(
     history: AnswerHistory | None,
     *,
     allowed_versions: Collection[str],
+    excluded_sections: Mapping[str, Collection[str]] | None = None,
+    effective_on: date | None = None,
 ) -> AnswerResponse:
     """Run the answer pipeline, with local diagnostics only when history is supplied."""
 
@@ -290,7 +292,8 @@ def run_answer(
     )
     try:
         response = _run_answer(
-            tracer, body, search_service, generation_service, settings, history, allowed_versions
+            tracer, body, search_service, generation_service, settings, history, allowed_versions,
+            excluded_sections, effective_on,
         )
     except HTTPException as error:
         tracer.emit({"type": "error", "status": error.status_code, "detail": error.detail})
@@ -311,6 +314,8 @@ def _run_answer(
     settings: Settings,
     history: AnswerHistory | None,
     allowed_versions: Collection[str],
+    excluded_sections: Mapping[str, Collection[str]] | None,
+    effective_on: date | None,
 ) -> AnswerResponse:
     started = time.perf_counter()
 
@@ -365,6 +370,8 @@ def _run_answer(
                     include_archived=body.include_archived,
                     user_context=profile,
                     allowed_versions=allowed_versions,
+                    excluded_sections=excluded_sections,
+                    effective_on=effective_on,
                 )
             finally:
                 retriever.embedder = timing._embedder

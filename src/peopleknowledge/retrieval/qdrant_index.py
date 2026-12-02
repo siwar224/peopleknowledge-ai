@@ -21,7 +21,8 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
+from datetime import date
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -170,7 +171,9 @@ def sync_chunks(
 
 
 def document_filter(
-    include_archived: bool, allowed_versions: Collection[str] | None = None
+    include_archived: bool, allowed_versions: Collection[str] | None = None, *,
+    excluded_sections: Mapping[str, Collection[str]] | None = None,
+    effective_on: date | None = None,
 ) -> models.Filter | None:
     must = []
     if not include_archived:
@@ -185,7 +188,26 @@ def document_filter(
                 key="document.version_id", match=models.MatchAny(any=sorted(allowed_versions))
             )
         )
-    return models.Filter(must=must) if must else None
+    if effective_on is not None:
+        must.extend([
+            models.FieldCondition(
+                key="document.effective_from", range=models.DatetimeRange(lte=effective_on)
+            ),
+            models.Filter(should=[
+                models.IsEmptyCondition(is_empty=models.PayloadField(key="document.effective_until")),
+                models.FieldCondition(
+                    key="document.effective_until", range=models.DatetimeRange(gte=effective_on)
+                ),
+            ]),
+        ])
+    must_not = [
+        models.Filter(must=[
+            models.FieldCondition(key="document.version_id", match=models.MatchValue(value=version)),
+            models.FieldCondition(key="section_number", match=models.MatchAny(any=sorted(sections))),
+        ])
+        for version, sections in (excluded_sections or {}).items() if sections
+    ]
+    return models.Filter(must=must, must_not=must_not) if must or must_not else None
 
 
 def search(
@@ -197,6 +219,8 @@ def search(
     include_archived: bool = False,
     *,
     allowed_versions: Collection[str] | None = None,
+    excluded_sections: Mapping[str, Collection[str]] | None = None,
+    effective_on: date | None = None,
 ) -> list[models.ScoredPoint]:
     """The closest chunks within the supplied document versions and lifecycle."""
     if allowed_versions is not None and not allowed_versions:
@@ -204,7 +228,10 @@ def search(
     return client.query_points(
         collection,
         query=embedder.embed_query(question),
-        query_filter=document_filter(include_archived, allowed_versions),
+        query_filter=document_filter(
+            include_archived, allowed_versions,
+            excluded_sections=excluded_sections, effective_on=effective_on,
+        ),
         limit=limit,
         with_payload=True,
     ).points

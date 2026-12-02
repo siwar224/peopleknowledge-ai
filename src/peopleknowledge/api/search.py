@@ -26,7 +26,7 @@ from ..retrieval.embeddings import Embedder
 from ..retrieval.profile_filter import ProfileVocabulary
 from ..retrieval.reranker import CrossEncoderReranker
 from ..retrieval.retriever import RetrievalOptions, Retriever
-from .document_access import accessible_versions, get_document_access
+from .document_access import DocumentAccess, accessible_versions, get_document_access
 
 router = APIRouter(prefix="/api", tags=["search"])
 
@@ -147,7 +147,7 @@ def to_result(rank: int, score: float, payload: dict[str, Any]) -> SearchResult:
 @router.post("/search")
 def search_chunks(
     body: SearchRequest,
-    access: Annotated[dict[str, str], Depends(get_document_access)],
+    access: Annotated[DocumentAccess, Depends(get_document_access)],
     service: Annotated[SearchService, Depends(get_search_service)],
 ) -> SearchResponse:
     started = time.perf_counter()

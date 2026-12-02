@@ -72,6 +72,19 @@ class ProfileVocabulary:
     def from_file(cls, path: Path) -> ProfileVocabulary:
         return cls.from_profile(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
 
+    def resolve(self, field: str, label: str) -> str | None:
+        """Resolve an HR label such as 'Permanent (CDI)' to a configured profile ID."""
+        terms = self.terms.get(field, {})
+        name = _normalise(label).strip()
+
+        def matching_ids(value: str) -> set[str]:
+            return {key for key, aliases in terms.items() if value == key or value in aliases}
+
+        matches = matching_ids(name)
+        if not matches and (suffix := re.search(r"\(([^()]+)\)$", name)):
+            matches = matching_ids(suffix.group(1).strip())
+        return next(iter(matches)) if len(matches) == 1 else None
+
 
 def _mentions(text: str, words: Sequence[str]) -> bool:
     return any(re.search(rf"(?<![a-z0-9]){re.escape(word)}(?![a-z0-9])", text) for word in words)

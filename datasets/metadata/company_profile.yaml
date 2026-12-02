@@ -88,7 +88,7 @@ employment_types:
     aliases: [CDD, "contrat à durée déterminée"]
   - id: stagiaire
     label: Stagiaire
-    aliases: [stagiaire, stage]
+    aliases: [stagiaire, stage, internship]
 
 # Les consultants externes et prestataires sont cités dans les politiques,
 # mais ne sont pas couverts par le référentiel RH ni par la matrice du CSV.

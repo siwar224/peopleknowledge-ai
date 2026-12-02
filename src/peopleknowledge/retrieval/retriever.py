@@ -14,8 +14,9 @@ With every option off, the result is exactly the former ``qdrant_index.search``.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 from qdrant_client import QdrantClient, models
@@ -97,6 +98,8 @@ class Retriever:
         user_context: dict[str, Any] | None = None,
         *,
         allowed_versions: Collection[str] | None = None,
+        excluded_sections: Mapping[str, Collection[str]] | None = None,
+        effective_on: date | None = None,
     ) -> list[Hit]:
         if allowed_versions is not None and not allowed_versions:
             return []
@@ -114,15 +117,20 @@ class Retriever:
                 limit=pool,
                 include_archived=include_archived,
                 allowed_versions=allowed_versions,
+                excluded_sections=excluded_sections,
+                effective_on=effective_on,
             )
         ]
         hits = dense
         if options.hybrid:
             # Build the scoped keyword index from authorised payloads only.
-            if allowed_versions is None:
+            if allowed_versions is None and not excluded_sections and effective_on is None:
                 index = self.keyword_index
             else:
-                query_filter = document_filter(include_archived, allowed_versions)
+                query_filter = document_filter(
+                    include_archived, allowed_versions,
+                    excluded_sections=excluded_sections, effective_on=effective_on,
+                )
                 index = KeywordIndex(_all_payloads(self.client, self.collection, query_filter))
             keyword = [
                 Hit(score, payload)
