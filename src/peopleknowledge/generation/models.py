@@ -6,7 +6,7 @@ import re
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ..evaluation.gold import Source
 from ..ingestion.chunking.models import Chunk
@@ -100,6 +100,25 @@ AnswerStatus = Literal["complete", "partial", "not_found"]
 _INLINE_CITATION = re.compile(r"\[(S[1-9]\d*)\]")
 
 
+class ModelCalculation(BaseModel):
+    """One computation the model says it made ("24 * 60 / 100" = "14.4").
+
+    The application recomputes it (evaluation/calculations.py) before showing the
+    answer: the model proposes, the application verifies.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    expression: str = Field(min_length=1, max_length=200)
+    result: str = Field(min_length=1, max_length=50)
+
+    @field_validator("result", mode="before")
+    @classmethod
+    def result_as_text(cls, value: object) -> object:
+        # a model often writes the result as a JSON number: 14.4 instead of "14.4"
+        return str(value) if isinstance(value, int | float) else value
+
+
 class GeneratedAnswer(BaseModel):
     """Validated structured content returned by the language model."""
 
@@ -108,6 +127,7 @@ class GeneratedAnswer(BaseModel):
     status: AnswerStatus
     answer: str = Field(min_length=1)
     citations: list[str] = Field(default_factory=list)
+    calculations: list[ModelCalculation] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def check_citations(self) -> GeneratedAnswer:
@@ -135,3 +155,7 @@ class GenerationResult(BaseModel):
     answer: GeneratedAnswer
     model: str = Field(min_length=1)
     elapsed_ms: int = Field(ge=0)
+    # labels the model cited that were NOT in the prompt: removed instead of failing
+    dropped_citations: list[str] = Field(default_factory=list)
+    # the status the model wrote, when consistency.py changed it to match the text
+    status_adjusted_from: AnswerStatus | None = None

@@ -30,8 +30,10 @@ def test_builds_one_system_message_then_one_user_message() -> None:
     assert [message.role for message in prompt.messages] == ["system", "user"]
     system = prompt.messages[0].content
     # The three statuses the generator accepts, and the three JSON fields it parses.
-    for status in ('"complete"', '"partial"', '"not_found"'):
+    for status in ("complete", "partial", "not_found"):
         assert status in system
+    # no example answer the model could copy (the Q016 bug: "A supported answer.")
+    assert '"answer": "..."' in system
     for field in ("status", "answer", "citations"):
         assert f'"{field}"' in system
     assert "USER CONTEXT" in system and "SOURCES" in system
@@ -159,3 +161,21 @@ def test_building_the_same_prompt_is_deterministic() -> None:
 def test_blank_question_is_rejected() -> None:
     with pytest.raises(ValueError, match="must not be blank"):
         build_prompt("  ", BuiltContext(text="", sources=[]), reference_date=date(2026, 11, 4))
+
+
+@pytest.mark.parametrize(
+    ("question", "language"),
+    [
+        ("Puis-je poser des congés pendant mon essai ?", "French"),
+        ("Can I take leave during my probation period?", "English"),
+        ("Q?", "French"),  # undecided: French, the language of the corpus and its users
+    ],
+)
+def test_the_answer_language_is_named_after_the_question(question: str, language: str) -> None:
+    prompt = build_prompt(question, BuiltContext(text="", sources=[]),
+                          reference_date=date(2026, 11, 4))
+    user_message = prompt.messages[1].content
+
+    after_question = user_message.split("</employee_question>", 1)[1]
+    assert f"ANSWER LANGUAGE: {language}" in after_question
+    assert "ANSWER LANGUAGE" in prompt.messages[0].content  # the rule that points to it

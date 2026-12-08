@@ -21,7 +21,8 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Mapping
+from datetime import date
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -85,6 +86,15 @@ def payload_of(chunk: Chunk, embedding_model: str) -> dict[str, Any]:
     payload["embedding_model"] = embedding_model
     payload["text_hash"] = text_hash(chunk.text)
     return payload
+
+
+def chunk_from_payload(payload: dict[str, Any]) -> Chunk:
+    """The validated chunk stored in a point payload (index-only fields removed)."""
+
+    chunk_payload = dict(payload)
+    chunk_payload.pop("embedding_model", None)
+    chunk_payload.pop("text_hash", None)
+    return Chunk.model_validate(chunk_payload)
 
 
 def indexed_state(client: QdrantClient, collection: str) -> dict[str, tuple[str, str]]:
@@ -160,6 +170,46 @@ def sync_chunks(
     return report
 
 
+def document_filter(
+    include_archived: bool, allowed_versions: Collection[str] | None = None, *,
+    excluded_sections: Mapping[str, Collection[str]] | None = None,
+    effective_on: date | None = None,
+) -> models.Filter | None:
+    must = []
+    if not include_archived:
+        must.append(
+            models.FieldCondition(
+                key="document.lifecycle_status", match=models.MatchValue(value="active")
+            )
+        )
+    if allowed_versions is not None:
+        must.append(
+            models.FieldCondition(
+                key="document.version_id", match=models.MatchAny(any=sorted(allowed_versions))
+            )
+        )
+    if effective_on is not None:
+        must.extend([
+            models.FieldCondition(
+                key="document.effective_from", range=models.DatetimeRange(lte=effective_on)
+            ),
+            models.Filter(should=[
+                models.IsEmptyCondition(is_empty=models.PayloadField(key="document.effective_until")),
+                models.FieldCondition(
+                    key="document.effective_until", range=models.DatetimeRange(gte=effective_on)
+                ),
+            ]),
+        ])
+    must_not = [
+        models.Filter(must=[
+            models.FieldCondition(key="document.version_id", match=models.MatchValue(value=version)),
+            models.FieldCondition(key="section_number", match=models.MatchAny(any=sorted(sections))),
+        ])
+        for version, sections in (excluded_sections or {}).items() if sections
+    ]
+    return models.Filter(must=must, must_not=must_not) if must or must_not else None
+
+
 def search(
     client: QdrantClient,
     collection: str,
@@ -167,22 +217,21 @@ def search(
     question: str,
     limit: int = 5,
     include_archived: bool = False,
+    *,
+    allowed_versions: Collection[str] | None = None,
+    excluded_sections: Mapping[str, Collection[str]] | None = None,
+    effective_on: date | None = None,
 ) -> list[models.ScoredPoint]:
-    """The chunks closest to the question. Archived documents are left out by default."""
-
-    query_filter = None
-    if not include_archived:
-        query_filter = models.Filter(
-            must=[
-                models.FieldCondition(
-                    key="document.lifecycle_status", match=models.MatchValue(value="active")
-                )
-            ]
-        )
+    """The closest chunks within the supplied document versions and lifecycle."""
+    if allowed_versions is not None and not allowed_versions:
+        return []
     return client.query_points(
         collection,
         query=embedder.embed_query(question),
-        query_filter=query_filter,
+        query_filter=document_filter(
+            include_archived, allowed_versions,
+            excluded_sections=excluded_sections, effective_on=effective_on,
+        ),
         limit=limit,
         with_payload=True,
     ).points

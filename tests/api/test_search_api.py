@@ -36,15 +36,17 @@ class WordEmbedder(Embedder):
 
 
 def chunk(suffix: str, content: str, status: str = "active", doc: str = "HR-005") -> Chunk:
-    version_id = f"{doc}-v1.0"
-    prefix = f"{doc} v1.0 — Politique test > {suffix} Titre"
+    version = "1.2" if doc == "HR-005" else "1.0"
+    version_id = f"{doc}-v{version}"
+    prefix = f"{doc} v{version} — Politique test > {suffix} Titre"
     return Chunk.model_validate({
         "chunk_id": f"{version_id}#{suffix}", "kind": "section", "prefix": prefix,
         "content": content, "text": f"{prefix}\n{content}", "token_count": 10,
         "section_number": suffix, "pages": [3], "element_ids": [f"{version_id}#0001"],
         "document": {
-            "document_id": doc, "version_id": version_id, "family_id": "f", "title": "Politique test",
-            "doc_type": "policy", "version": "1.0", "lifecycle_status": status,
+            "document_id": doc, "version_id": version_id, "family_id": "f",
+            "title": "Politique test", "doc_type": "policy", "version": version,
+            "lifecycle_status": status,
             "effective_from": "2025-01-01", "language": "fr", "category": "leave",
             "department_scope": "all", "owner": "hr",
         },
@@ -84,7 +86,7 @@ def test_search_returns_ranked_results_with_their_source(api: TestClient) -> Non
     data = response.json()
     first = data["results"][0]
     assert first["rank"] == 1
-    assert first["chunk_id"] == "HR-005-v1.0#4.2"
+    assert first["chunk_id"] == "HR-005-v1.2#4.2"
     assert first["source"] == {"document_id": "HR-005", "section": "4.2"}
     assert first["lifecycle_status"] == "active"
     assert first["pages"] == [3]

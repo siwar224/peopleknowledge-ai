@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PeopleKnowledge · Tableau d’évaluation</title>
+<style>
+  :root {
+    --ink: #14213d; --ink-2: #2a3d63; --muted: #5e6b80; --line: #d8dee6; --line-soft: #e8ecf1;
+    --paper: #f3f5f4; --surface: #ffffff; --sunk: #f8f9fa;
+    --pass: #1f7a63; --pass-soft: #e3f2ec; --fail: #a8323f; --fail-soft: #fbe9eb;
+    --warn: #95580a; --warn-soft: #fbf0dc; --error: #5a1f2a; --info: #2f5d94; --info-soft: #e8f0fa;
+    --display: Bahnschrift, "DIN Alternate", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    --text: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); }
+  body { margin: 0; color: var(--ink); font: 14px/1.5 var(--text); }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid rgba(47,93,148,.35); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  .num { font-family: var(--display); font-variant-numeric: tabular-nums; }
+
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 28px; background: var(--ink); color: #fff; }
+  .top h1 { margin: 0; font: 600 20px var(--display); letter-spacing: .01em; }
+  .top p { margin: 2px 0 0; font-size: 13px; color: #b9c3d6; }
+  .top a { color: #fff; font-weight: 600; text-underline-offset: 3px; }
+
+  main { max-width: 1440px; margin: 0 auto; padding: 22px 28px 60px; }
+
+  .metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+  .metric { padding: 14px 16px; border-left: 1px solid var(--line-soft); }
+  .metric:first-child { border-left: 0; }
+  .metric-value { font: 600 26px/1.1 var(--display); font-variant-numeric: tabular-nums; }
+  .metric-label { margin-top: 4px; font-size: 12.5px; color: var(--muted); }
+  .metric-note { font-size: 12px; color: var(--muted); }
+
+  .board-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 26px 0 10px; }
+  .board-head h2, .panel h2 { margin: 0; font: 600 17px var(--display); }
+  .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .btn { min-height: 36px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 0 14px; font-weight: 600; }
+  .btn:hover { border-color: var(--ink-2); }
+  .btn.primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .btn.primary:hover { background: var(--ink-2); }
+  .btn.stop { border-color: var(--fail); color: var(--fail); }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .progress { font-size: 13px; color: var(--muted); }
+
+  .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  .group { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 12px; }
+  .group-name { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+  .group-score { color: var(--muted); font-weight: 400; }
+  .cells { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+  .cell { width: 46px; height: 34px; border-radius: 5px; border: 1px solid transparent; font: 600 12px var(--display); font-variant-numeric: tabular-nums; }
+  .cell.pass { background: var(--pass); color: #fff; }
+  .cell.fail { background: var(--fail); color: #fff; }
+  .cell.error { background: var(--error); color: #fff; }
+  .cell.none { background: var(--sunk); border-color: var(--line); color: var(--muted); }
+  .cell.running { background: var(--info-soft); border-color: var(--info); color: var(--info); animation: blink 1s infinite; }
+  .cell[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offset: 2px; }
+  @keyframes blink { 50% { opacity: .55; } }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; background: var(--swatch); border: 1px solid var(--line); }
+
+  .tabs { display: flex; gap: 4px; margin: 30px 0 0; border-bottom: 1px solid var(--line); }
+  .tab { border: 0; border-bottom: 3px solid transparent; background: none; padding: 10px 14px; font-weight: 600; color: var(--muted); }
+  .tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+
+  .workspace { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 18px; margin-top: 16px; align-items: start; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line-soft); }
+  .filters { display: flex; gap: 8px; }
+  .filters select { min-height: 32px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 2px 8px; font-size: 13px; }
+  .list { max-height: 72vh; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th { position: sticky; top: 0; background: var(--sunk); text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top; font-size: 13px; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--sunk); }
+  tbody tr[aria-selected="true"] { background: var(--info-soft); }
+  .q-id { font: 600 13px var(--display); white-space: nowrap; }
+  .q-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .empty { padding: 26px; color: var(--muted); text-align: center; }
+
+  .badge { display: inline-block; border-radius: 4px; padding: 1px 7px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .badge.pass { background: var(--pass-soft); color: var(--pass); }
+  .badge.fail { background: var(--fail-soft); color: var(--fail); }
+  .badge.error { background: var(--fail-soft); color: var(--error); }
+  .badge.none { background: var(--sunk); color: var(--muted); }
+  .badge.complete { background: var(--pass-soft); color: var(--pass); }
+  .badge.partial { background: var(--warn-soft); color: var(--warn); }
+  .badge.not_found { background: var(--fail-soft); color: var(--fail); }
+  .badge.info { background: var(--info-soft); color: var(--info); }
+
+  .detail { padding: 18px 20px 22px; }
+  .detail-empty { padding: 60px 24px; text-align: center; color: var(--muted); }
+  .detail-title { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; }
+  .detail-title h3 { margin: 0; font: 600 18px/1.35 var(--display); }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+  .facts b { color: var(--ink); font-weight: 600; }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 18px; }
+  .side { border: 1px solid var(--line); border-radius: 7px; padding: 12px 14px; }
+  .side.expected { background: var(--sunk); }
+  .side h4 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+  .side p { margin: 0; white-space: pre-line; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; align-items: center; font-size: 12px; }
+  .chip { border-radius: 4px; padding: 1px 7px; background: var(--sunk); border: 1px solid var(--line); font: 600 12px var(--display); }
+  .chip.expected { background: var(--pass-soft); border-color: #bfe1d4; color: var(--pass); }
+  .chip.acceptable { background: var(--info-soft); border-color: #c9d9ee; color: var(--info); }
+  .chip.forbidden { background: var(--fail-soft); border-color: #efc7cc; color: var(--fail); }
+  .chip.missing { background: var(--fail-soft); border-color: #efc7cc; color: var(--fail); text-decoration: line-through; }
+  .chip-label { color: var(--muted); margin-right: 2px; }
+
+  section.block { margin-top: 20px; }
+  section.block h4 { margin: 0 0 8px; font: 600 14px var(--display); }
+  .checks { border: 1px solid var(--line); border-radius: 7px; }
+  .check { display: grid; grid-template-columns: 22px 170px minmax(0, 1fr); gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line-soft); }
+  .check:first-child { border-top: 0; }
+  .mark { width: 20px; height: 20px; border-radius: 4px; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+  .mark.ok { background: var(--pass-soft); color: var(--pass); }
+  .mark.weak { background: var(--warn-soft); color: var(--warn); }
+  .mark.bad { background: var(--fail-soft); color: var(--fail); }
+  .mark.na { background: var(--sunk); color: var(--muted); }
+  .check-name { font-weight: 600; color: var(--ink-2); }
+  .problems { margin: 8px 0 0; padding-left: 18px; color: var(--fail); font-size: 13px; }
+
+  details.block summary { cursor: pointer; font: 600 14px var(--display); }
+  .passages { display: grid; gap: 8px; margin-top: 10px; }
+  .passage { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; padding: 10px; border: 1px solid var(--line-soft); border-radius: 6px; }
+  .passage.used { border-color: #9fcdbc; }
+  .rank { width: 28px; height: 28px; border-radius: 5px; display: grid; place-items: center; background: var(--sunk); font: 600 12px var(--display); }
+  .passage-title { font-weight: 600; font-size: 13px; }
+  .passage-text { margin-top: 4px; color: var(--muted); font-size: 12.5px; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  .score { font: 600 12px var(--display); color: var(--muted); }
+
+  .runs { display: grid; gap: 4px; }
+  .run { display: grid; grid-template-columns: 150px 90px 84px 1fr; gap: 10px; align-items: center; width: 100%; text-align: left; border: 1px solid var(--line-soft); border-radius: 6px; background: var(--surface); padding: 6px 10px; font-size: 13px; }
+  .run[aria-current="true"] { border-color: var(--ink); background: var(--info-soft); }
+  .calcs { display: grid; gap: 3px; margin-top: 4px; font-size: 12.5px; }
+  .calc code { font-family: var(--display); }
+  .calc.ok { color: var(--pass); } .calc.bad { color: var(--fail); }
+  .blocked { margin: 6px 0 10px; padding: 8px 10px; border-radius: 5px; background: var(--fail-soft); color: var(--error); font-size: 12.5px; display: grid; gap: 2px; }
+  .adjusted { margin-top: 8px; padding: 6px 10px; border-radius: 5px; background: var(--warn-soft); color: var(--warn); font-size: 12.5px; }
+  .error-box { margin-top: 14px; padding: 10px 14px; border-radius: 6px; background: var(--fail-soft); color: var(--error); }
+  .settings-line { margin-top: 6px; font-size: 12px; color: var(--muted); }
+  .trace-link { display: inline-block; margin-top: 6px; color: var(--info); font-weight: 600; font-size: 13px; text-underline-offset: 3px; }
+
+  @media (max-width: 1100px) {
+    .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .metric:nth-child(4) { border-left: 0; }
+    .metric:nth-child(n+4) { border-top: 1px solid var(--line-soft); }
+    .workspace { grid-template-columns: 1fr; }
+    .list { max-height: 46vh; }
+  }
+  @media (max-width: 640px) {
+    .top, main { padding-left: 14px; padding-right: 14px; }
+    .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .metric { border-left: 0 !important; border-top: 1px solid var(--line-soft); }
+    .compare { grid-template-columns: 1fr; }
+    .check { grid-template-columns: 22px minmax(0, 1fr); } .check > :last-child { grid-column: 2; }
+    .run { grid-template-columns: 1fr 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) { .cell.running { animation: none; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div><h1>Tableau d’évaluation</h1><p>Chaque réponse produite est enregistrée et comparée à la réponse attendue.</p></div>
+  <nav style="display:flex;gap:18px"><a href="/">Assistant</a><a href="/pipeline">Suivi en direct</a></nav>
+</header>
+<main>
+  <section class="metrics" aria-label="Résumé de la dernière évaluation">
+    <div class="metric"><div class="metric-value" id="m-evaluated">–</div><div class="metric-label">questions de référence évaluées</div></div>
+    <div class="metric"><div class="metric-value" id="m-pass">–</div><div class="metric-label">réponses réussies</div></div>
+    <div class="metric"><div class="metric-value" id="m-status">–</div><div class="metric-label">statut correct</div></div>
+    <div class="metric"><div class="metric-value" id="m-facts">–</div><div class="metric-label">chiffres clés retrouvés</div></div>
+    <div class="metric"><div class="metric-value" id="m-latency">–</div><div class="metric-label">temps de réponse médian</div></div>
+    <div class="metric"><div class="metric-value" id="m-free">–</div><div class="metric-label">questions libres enregistrées</div></div>
+  </section>
+
+  <div class="board-head">
+    <h2>Questions de référence, par catégorie</h2>
+    <div class="actions">
+      <span id="progress" class="progress" role="status" aria-live="polite"></span>
+      <button id="run-missing" class="btn primary" type="button">Évaluer les questions non évaluées</button>
+      <button id="run-all" class="btn" type="button">Tout réévaluer</button>
+      <button id="stop" class="btn stop" type="button" hidden>Arrêter après la question en cours</button>
+    </div>
+  </div>
+  <div id="board" class="board" aria-label="Résultat de la dernière évaluation de chaque question"></div>
+  <div class="legend" aria-hidden="true">
+    <span style="--swatch: var(--pass)">réussie</span>
+    <span style="--swatch: var(--fail)">échouée</span>
+    <span style="--swatch: var(--error)">erreur (pas de réponse)</span>
+    <span style="--swatch: var(--sunk)">pas encore évaluée</span>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tab-gold" aria-selected="true" aria-controls="view">Questions de référence</button>
+    <button class="tab" role="tab" id="tab-free" aria-selected="false" aria-controls="view">Questions libres de l’assistant</button>
+  </div>
+
+  <div class="workspace" id="view">
+    <section class="panel">
+      <div class="panel-head">
+        <h2 id="list-title">Questions de référence</h2>
+        <div class="filters" id="filters">
+          <select id="filter-category" aria-label="Filtrer par catégorie"></select>
+          <select id="filter-verdict" aria-label="Filtrer par résultat">
+            <option value="">Tous les résultats</option><option value="pass">Réussies</option><option value="fail">Échouées</option><option value="error">Erreurs</option><option value="none">Non évaluées</option>
+          </select>
+        </div>
+      </div>
+      <div class="list" id="list"></div>
+    </section>
+    <section class="panel" id="detail" aria-live="polite">
+      <div class="detail-empty">Choisissez une question dans le tableau ou dans la liste pour comparer la réponse attendue et la réponse du modèle.</div>
+    </section>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const CATEGORIES = {
+  direct: "Règle directe", vocabulary: "Vocabulaire", exception_elsewhere: "Exception ailleurs",
+  csv_only: "Matrice télétravail", version_conflict: "Ancienne et nouvelle version", history: "Historique",
+  multi_source: "Plusieurs sources", unanswerable: "Sans réponse dans les documents",
+};
+const CATEGORY_ORDER = Object.keys(CATEGORIES);
+const STATUS = { complete: "Complète", partial: "Partielle", not_found: "Introuvable" };
+const VERDICT = { pass: "Réussie", fail: "Échouée", error: "Erreur", none: "Non évaluée" };
+const GOLD_REFERENCE_DATE = "2026-11-04";
+const GOLD_LIMIT = 10;
+const state = { gold: [], goldById: {}, history: [], tab: "gold", selected: null, run: null, running: null, stopRequested: false };
+
+function el(tag, attributes = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    if (name === "class") node.className = value; else node.setAttribute(name, value);
+  }
+  for (const child of children) if (child !== null && child !== undefined && child !== false) node.append(child);
+  return node;
+}
+const pct = (value) => value === null || value === undefined || Number.isNaN(value) ? "–" : `${Math.round(value * 100)} %`;
+const seconds = (ms) => ms === null || ms === undefined ? "–" : `${(ms / 1000).toFixed(1)} s`;
+const sourceKey = (source) => `${source.document_id} §${source.section}`;
+const dateTime = (iso) => new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
+const median = (values) => { if (!values.length) return null; const sorted = [...values].sort((a, b) => a - b); const middle = Math.floor(sorted.length / 2); return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2; };
+
+function verdictOf(entry) {
+  if (!entry) return "none";
+  if (entry.outcome === "error") return "error";
+  return entry.response?.evaluation?.passed ? "pass" : "fail";
+}
+function runsOf(goldId) { return state.history.filter((entry) => entry.gold_id === goldId); }
+function latestOf(goldId) { return runsOf(goldId)[0] || null; }
+function freeEntries() { return state.history.filter((entry) => !entry.gold_id); }
+
+function renderMetrics() {
+  const latest = state.gold.map((question) => latestOf(question.id)).filter(Boolean);
+  const answered = latest.filter((entry) => entry.outcome === "answered");
+  const evaluations = answered.map((entry) => entry.response.evaluation);
+  $("m-evaluated").textContent = `${latest.length} / ${state.gold.length}`;
+  $("m-pass").textContent = latest.length ? `${latest.filter((entry) => verdictOf(entry) === "pass").length} / ${latest.length}` : "–";
+  $("m-status").textContent = evaluations.length ? pct(evaluations.filter((e) => e.status_verdict === "ok").length / evaluations.length) : "–";
+  const withFacts = evaluations.filter((e) => e.key_facts.length);
+  $("m-facts").textContent = withFacts.length ? pct(withFacts.reduce((sum, e) => sum + e.facts_found.length, 0) / withFacts.reduce((sum, e) => sum + e.key_facts.length, 0)) : "–";
+  $("m-latency").textContent = seconds(median(answered.map((entry) => entry.response.timing.total_ms)));
+  $("m-free").textContent = String(freeEntries().length);
+}
+
+function renderBoard() {
+  const groups = CATEGORY_ORDER.map((category) => ({ category, questions: state.gold.filter((q) => q.category === category) })).filter((g) => g.questions.length);
+  $("board").replaceChildren(...groups.map(({ category, questions }) => {
+    const passed = questions.filter((q) => verdictOf(latestOf(q.id)) === "pass").length;
+    const evaluated = questions.filter((q) => latestOf(q.id)).length;
+    return el("div", { class: "group" },
+      el("div", { class: "group-name" }, CATEGORIES[category] || category, el("span", { class: "group-score num" }, evaluated ? `${passed}/${questions.length}` : `${questions.length}`)),
+      el("div", { class: "cells" }, ...questions.map((q) => {
+        const verdict = state.running === q.id ? "running" : verdictOf(latestOf(q.id));
+        const cell = el("button", { class: `cell ${verdict}`, type: "button", "aria-pressed": String(state.tab === "gold" && state.selected === q.id), title: `${q.id} : ${q.question} (${verdict === "running" ? "en cours" : VERDICT[verdict]})` }, q.id.replace("Q0", ""));
+        cell.addEventListener("click", () => { switchTab("gold"); select(q.id); });
+        return cell;
+      })));
+  }));
+}
+
+function renderList() {
+  if (state.tab === "gold") {
+    const category = $("filter-category").value;
+    const wanted = $("filter-verdict").value;
+    const rows = state.gold.filter((q) => (!category || q.category === category) && (!wanted || verdictOf(latestOf(q.id)) === wanted)).map((q) => {
+      const latest = latestOf(q.id);
+      const verdict = verdictOf(latest);
+      const evaluation = latest?.response?.evaluation;
+      const row = el("tr", { "aria-selected": String(state.selected === q.id), tabindex: "0" },
+        el("td", {}, el("span", { class: "q-id" }, q.id)),
+        el("td", {}, el("div", { class: "q-text" }, q.question)),
+        el("td", {}, el("span", { class: `badge ${verdict}` }, VERDICT[verdict])),
+        el("td", { class: "num" }, evaluation?.key_facts?.length ? `${evaluation.facts_found.length}/${evaluation.key_facts.length}` : "–"),
+        el("td", { class: "num" }, latest?.outcome === "answered" ? seconds(latest.response.timing.total_ms) : "–"));
+      row.addEventListener("click", () => select(q.id));
+      row.addEventListener("keydown", (event) => { if (event.key === "Enter") select(q.id); });
+      return row;
+    });
+    $("list").replaceChildren(rows.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "N°"), el("th", {}, "Question"), el("th", {}, "Résultat"), el("th", {}, "Chiffres"), el("th", {}, "Temps"))), el("tbody", {}, ...rows)) : el("div", { class: "empty" }, "Aucune question ne correspond à ces filtres."));
+  } else {
+    const entries = freeEntries();
+    const rows = entries.map((entry) => {
+      const evaluation = entry.response?.evaluation;
+      const flagged = entry.outcome === "error" || (evaluation && (evaluation.unsupported_numbers.length || evaluation.prompt_leak));
+      const row = el("tr", { "aria-selected": String(state.selected === entry.id), tabindex: "0" },
+        el("td", { class: "num" }, dateTime(entry.created_at)),
+        el("td", {}, el("div", { class: "q-text" }, entry.request.question)),
+        el("td", {}, entry.outcome === "error" ? el("span", { class: "badge error" }, "Erreur")
+          : entry.response.guardrail ? el("span", { class: "badge fail" }, "Bloquée")
+          : el("span", { class: `badge ${entry.response.status}` }, STATUS[entry.response.status] || entry.response.status)),
+        el("td", {}, flagged ? el("span", { class: "badge fail" }, "À vérifier") : el("span", { class: "badge pass" }, "Aucun signal")),
+        el("td", { class: "num" }, entry.outcome === "answered" ? seconds(entry.response.timing.total_ms) : "–"));
+      row.addEventListener("click", () => select(entry.id));
+      row.addEventListener("keydown", (event) => { if (event.key === "Enter") select(entry.id); });
+      return row;
+    });
+    $("list").replaceChildren(rows.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Date"), el("th", {}, "Question"), el("th", {}, "Statut"), el("th", {}, "Contrôles"), el("th", {}, "Temps"))), el("tbody", {}, ...rows)) : el("div", { class: "empty" }, "Aucune question libre pour l’instant. Les questions posées dans l’assistant apparaîtront ici."));
+  }
+}
+
+function chips(label, sources, kind) {
+  return el("div", { class: "chips" }, el("span", { class: "chip-label" }, label), ...(sources.length ? sources.map((s) => el("span", { class: `chip ${kind}` }, sourceKey(s))) : [el("span", {}, "aucune")]));
+}
+function roleOf(source, gold) {
+  if (!gold) return null;
+  const key = sourceKey(source);
+  if (gold.expected_sources.some((s) => sourceKey(s) === key)) return "expected";
+  if (gold.acceptable_sources.some((s) => sourceKey(s) === key)) return "acceptable";
+  if (gold.forbidden_sources.some((s) => sourceKey(s) === key)) return "forbidden";
+  return null;
+}
+const ROLE_LABEL = { expected: "attendue", acceptable: "acceptable", forbidden: "interdite" };
+
+function check(level, name, ...value) {
+  const marks = { ok: "✓", weak: "~", bad: "✗", na: "–" };
+  return el("div", { class: "check" }, el("span", { class: `mark ${level}` }, marks[level]), el("span", { class: "check-name" }, name), el("div", {}, ...value));
+}
+function checksBlock(evaluation) {
+  const rows = [];
+  if (evaluation.gold_id) {
+    rows.push(check({ ok: "ok", weak: "weak", wrong: "bad" }[evaluation.status_verdict] || "na", "Statut", `${STATUS[evaluation.status] || evaluation.status}, attendu : ${STATUS[evaluation.expected_status] || evaluation.expected_status}`));
+    if (evaluation.key_facts.length) {
+      rows.push(check(evaluation.facts_missing.length ? "bad" : "ok", "Chiffres et termes clés", `${evaluation.facts_found.length} sur ${evaluation.key_facts.length} présents`,
+        el("div", { class: "chips" }, ...evaluation.facts_found.map((f) => el("span", { class: "chip expected" }, f)), ...evaluation.facts_missing.map((f) => el("span", { class: "chip missing" }, f)))));
+    } else rows.push(check("na", "Chiffres et termes clés", "rien à vérifier pour cette question"));
+    const sources = evaluation.sources;
+    if (sources) {
+      if (sources.expected.length) rows.push(check(sources.expected_missing.length ? "weak" : "ok", "Sources attendues citées", `${sources.expected_cited.length} sur ${sources.expected.length}, précision des citations ${pct(sources.precision)}`,
+        el("div", { class: "chips" }, ...sources.expected_cited.map((s) => el("span", { class: "chip expected" }, sourceKey(s))), ...sources.expected_missing.map((s) => el("span", { class: "chip missing" }, sourceKey(s))))));
+      rows.push(check(sources.forbidden_cited.length ? "bad" : "ok", "Sources interdites", sources.forbidden_cited.length ? el("div", { class: "chips" }, ...sources.forbidden_cited.map((s) => el("span", { class: "chip forbidden" }, sourceKey(s)))) : "aucune citée"));
+    }
+  }
+  rows.push(check(evaluation.unsupported_numbers.length ? "bad" : "ok", "Chiffres inventés", evaluation.unsupported_numbers.length ? el("div", { class: "chips" }, ...evaluation.unsupported_numbers.map((n) => el("span", { class: "chip forbidden" }, n))) : "aucun : tous les chiffres viennent des sources"));
+  if (evaluation.calculations === undefined) rows.push(check("na", "Calculs", "non vérifiés (exécution antérieure à ce contrôle)"));
+  else if (!evaluation.calculations.length) rows.push(check("na", "Calculs", "aucun calcul déclaré par le modèle"));
+  else rows.push(check(evaluation.calculations_wrong ? "bad" : "ok", "Calculs",
+    `${evaluation.calculations.length - evaluation.calculations_wrong} sur ${evaluation.calculations.length} vérifiés par l’application`,
+    el("div", { class: "calcs" }, ...evaluation.calculations.map((c) => el("div", { class: c.verified ? "calc ok" : "calc bad" },
+      el("code", {}, `${c.expression} = ${c.result}`),
+      c.verified ? " vérifié" : ` refusé : ${c.problem}`)))));
+  if (evaluation.copied_example_numbers?.length) rows.push(check("bad", "Exemple recopié",
+    `${evaluation.copied_example_numbers.join(", ")} : chiffres d’un exemple écrit pour un autre pourcentage que celui de la question`));
+  const LANGUAGE = { fr: "français", en: "anglais" };
+  if (evaluation.question_language === undefined) rows.push(check("na", "Langue de la réponse", "non vérifiée (exécution antérieure à ce contrôle)"));
+  else if (!evaluation.question_language || !evaluation.answer_language) rows.push(check("na", "Langue de la réponse", "langue impossible à déterminer"));
+  else rows.push(check(evaluation.wrong_language ? "bad" : "ok", "Langue de la réponse", evaluation.wrong_language
+    ? `réponse en ${LANGUAGE[evaluation.answer_language]}, question en ${LANGUAGE[evaluation.question_language]}`
+    : `${LANGUAGE[evaluation.answer_language]}, comme la question`));
+  rows.push(check(evaluation.prompt_leak ? "bad" : "ok", "Recopie des instructions", evaluation.prompt_leak ? "oui" : "non"));
+  rows.push(check(evaluation.repeats_question ? "weak" : "ok", "Répète la question", evaluation.repeats_question ? "oui" : "non"));
+  const block = el("section", { class: "block" }, el("h4", {}, "Contrôles automatiques"), el("div", { class: "checks" }, ...rows));
+  if (evaluation.problems?.length) block.append(el("ul", { class: "problems" }, ...evaluation.problems.map((p) => el("li", {}, p))));
+  return block;
+}
+
+function passagesBlock(response, gold) {
+  const used = new Set((response.guardrail || response).citations.map((c) => c.chunk_id));
+  return el("details", { class: "block" }, el("summary", {}, `Passages retrouvés par la recherche (${response.retrieval_results.length})`),
+    el("div", { class: "passages" }, ...response.retrieval_results.map((result) => {
+      const role = roleOf(result.source, gold);
+      return el("div", { class: `passage${used.has(result.chunk_id) ? " used" : ""}` },
+        el("span", { class: "rank" }, String(result.rank)),
+        el("div", {},
+          el("div", { class: "passage-title" }, `${sourceKey(result.source)}, ${result.title}`,
+            role ? el("span", { class: `chip ${role}`, style: "margin-left:6px" }, ROLE_LABEL[role]) : null,
+            used.has(result.chunk_id) ? el("span", { class: "chip expected", style: "margin-left:6px" }, "cité") : null,
+            result.lifecycle_status === "archived" ? el("span", { class: "chip forbidden", style: "margin-left:6px" }, "archivé") : null),
+          el("div", { class: "passage-text" }, result.content)),
+        el("span", { class: "score" }, result.score.toFixed(3)));
+    })));
+}
+
+function runsBlock(runs, current) {
+  return el("section", { class: "block" }, el("h4", {}, `Historique des exécutions (${runs.length})`),
+    el("div", { class: "runs" }, ...runs.map((run) => {
+      const verdict = verdictOf(run);
+      const button = el("button", { class: "run", type: "button", "aria-current": String(run.id === current.id) },
+        el("span", { class: "num" }, dateTime(run.created_at)),
+        el("span", { class: `badge ${verdict}` }, VERDICT[verdict]),
+        el("span", { class: "num" }, run.outcome === "answered" ? seconds(run.response.timing.total_ms) : "–"),
+        el("span", {}, { dashboard: "lancée depuis le tableau", script: "lancée par le script d’évaluation", assistant: "posée dans l’assistant", pipeline: "lancée depuis le suivi en direct" }[run.origin] || run.origin));
+      button.addEventListener("click", () => { state.run = run.id; renderDetail(); });
+      return button;
+    })));
+}
+
+function renderDetail() {
+  const target = $("detail");
+  if (!state.selected) { target.replaceChildren(el("div", { class: "detail-empty" }, "Choisissez une question dans le tableau ou dans la liste pour comparer la réponse attendue et la réponse du modèle.")); return; }
+  const gold = state.tab === "gold" ? state.goldById[state.selected] : null;
+  const runs = gold ? runsOf(gold.id) : state.history.filter((entry) => entry.id === state.selected);
+  const current = runs.find((run) => run.id === state.run) || runs[0] || null;
+  const question = gold ? gold.question : current?.request.question;
+  const verdict = verdictOf(current);
+  const head = el("div", { class: "detail-title" }, el("h3", {}, gold ? `${gold.id}. ${question}` : question),
+    gold ? el("span", { class: `badge ${verdict}` }, VERDICT[verdict]) : null);
+  const facts = el("div", { class: "facts" });
+  if (gold) facts.append(el("span", {}, "Catégorie ", el("b", {}, CATEGORIES[gold.category] || gold.category)), el("span", {}, "Difficulté ", el("b", {}, gold.difficulty)));
+  const profileText = (context) => Object.entries(context || {}).filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => `${k} = ${v}`).join(", ") || "non renseigné";
+  if (gold) facts.append(el("span", {}, "Profil prévu ", el("b", {}, profileText(gold.user_context))));
+  if (current) facts.append(el("span", {}, "Profil utilisé ", el("b", {}, profileText(current.request.user_context))));
+  const body = [head, facts];
+
+  const expectedSide = gold ? el("div", { class: "side expected" }, el("h4", {}, "Réponse attendue"), el("p", {}, gold.expected_answer),
+    chips("attendues", gold.expected_sources, "expected"), chips("acceptables", gold.acceptable_sources, "acceptable"), chips("interdites", gold.forbidden_sources, "forbidden")) : null;
+  let modelSide;
+  if (!current) modelSide = el("div", { class: "side" }, el("h4", {}, "Réponse du modèle"), el("p", { style: "color:var(--muted)" }, "Pas encore évaluée."));
+  else if (current.outcome === "error") modelSide = el("div", { class: "side" }, el("h4", {}, "Réponse du modèle"), el("div", { class: "error-box" }, current.error || "Erreur inconnue"));
+  else {
+    const response = current.response;
+    const blocked = response.guardrail;
+    const model = blocked || response;  // what the MODEL wrote, even when it was not shown
+    modelSide = el("div", { class: "side" }, el("h4", {}, "Réponse du modèle", el("span", { class: `badge ${model.status}` }, STATUS[model.status] || model.status)),
+      blocked ? el("div", { class: "blocked" },
+        el("strong", {}, "Réponse bloquée, jamais montrée à l’employé"),
+        blocked.calculation_problems?.length
+          ? el("div", {}, `Calcul refusé : ${blocked.calculation_problems.join(" ; ")}.`)
+          : blocked.copied_example_numbers?.length
+          ? el("div", {}, `Exemple recopié : ${blocked.copied_example_numbers.join(", ")} vient d’un exemple écrit pour un autre pourcentage.`)
+          : el("div", {}, `Chiffre(s) absent(s) des sources : ${blocked.unsupported_numbers.join(", ")}.`),
+        el("div", {}, `L’employé a vu à la place : « ${response.answer} »`)) : null,
+      el("p", {}, model.answer),
+      response.status_adjusted_from ? el("div", { class: "adjusted" }, `Statut corrigé par l’application : le modèle avait écrit « ${response.status_adjusted_from} » alors que son texte dit que l’information manque.`) : null,
+      el("div", { class: "chips" }, el("span", { class: "chip-label" }, "citées"), ...(model.citations.length ? model.citations.map((c) => {
+        const role = roleOf(c.source, gold);
+        return el("span", { class: `chip ${role || ""}`, title: role ? ROLE_LABEL[role] : "hors référence" }, `${c.source_id} ${sourceKey(c.source)}`);
+      }) : [el("span", {}, "aucune")])),
+      response.dropped_citations.length ? el("div", { class: "chips" }, el("span", { class: "chip-label" }, "citations ignorées"), ...response.dropped_citations.map((d) => el("span", { class: "chip missing" }, d))) : null);
+  }
+  body.push(el("div", { class: "compare", style: gold ? "" : "grid-template-columns:1fr" }, expectedSide, modelSide));
+
+  if (current) {
+    const request = current.request;
+    const settings = [`date de référence ${request.reference_date}`, `${request.limit} passages`, request.include_archived ? "anciennes versions incluses" : "versions en vigueur seulement"];
+    if (current.outcome === "answered") settings.push(`modèle ${current.response.model}`, `recherche ${current.response.retrieval}`, `recherche ${current.response.timing.retrieval_ms} ms`, `génération ${seconds(current.response.timing.generation_ms)}`);
+    body.push(el("div", { class: "settings-line" }, `Exécution du ${dateTime(current.created_at)} : ${settings.join(", ")}.`));
+    if (current.response?.trace?.length) body.push(el("a", { href: `/pipeline?run=${current.id}`, class: "trace-link" }, "Voir le parcours étape par étape"));
+    if (current.outcome === "answered") { body.push(checksBlock(current.response.evaluation)); body.push(passagesBlock(current.response, gold)); }
+  }
+  if (gold) {
+    const rerun = el("button", { class: "btn", type: "button", style: "margin-top:20px" }, current ? "Réévaluer cette question" : "Évaluer cette question");
+    rerun.disabled = Boolean(state.running);
+    rerun.addEventListener("click", () => runQuestions([gold]));
+    body.push(rerun);
+  }
+  if (runs.length > 1 || (gold && runs.length)) body.push(runsBlock(runs, current));
+  target.replaceChildren(el("div", { class: "detail" }, ...body));
+}
+
+function select(id) { state.selected = id; state.run = null; renderList(); renderBoard(); renderDetail(); }
+function switchTab(tab) {
+  if (state.tab === tab) return;
+  state.tab = tab; state.selected = null; state.run = null;
+  $("tab-gold").setAttribute("aria-selected", String(tab === "gold"));
+  $("tab-free").setAttribute("aria-selected", String(tab === "free"));
+  $("filters").hidden = tab !== "gold";
+  $("list-title").textContent = tab === "gold" ? "Questions de référence" : "Questions libres de l’assistant";
+  renderList(); renderBoard(); renderDetail();
+}
+function renderAll() { renderMetrics(); renderBoard(); renderList(); renderDetail(); }
+
+async function loadHistory() {
+  const response = await fetch("/api/history?limit=5000");
+  state.history = response.ok ? await response.json() : [];
+}
+
+async function runQuestions(questions) {
+  if (state.running || !questions.length) return;
+  state.stopRequested = false;
+  for (const id of ["run-missing", "run-all"]) $(id).disabled = true;
+  $("stop").hidden = false;
+  let done = 0;
+  for (const question of questions) {
+    if (state.stopRequested) break;
+    state.running = question.id;
+    $("progress").textContent = `${question.id} en cours (${done + 1} sur ${questions.length})…`;
+    renderBoard(); renderDetail();
+    try {
+      await fetch("/api/answer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: question.question, user_context: question.user_context, reference_date: GOLD_REFERENCE_DATE,
+          limit: GOLD_LIMIT, include_archived: question.category === "history", gold_id: question.id, origin: "dashboard",
+        }),
+      });
+    } catch { /* the error is saved by the API when it can answer; a network failure shows as "no new run" */ }
+    done += 1;
+    await loadHistory();
+    state.running = null;
+    renderAll();
+  }
+  $("progress").textContent = state.stopRequested ? `Arrêté après ${done} question${done > 1 ? "s" : ""}.` : `Terminé : ${done} question${done > 1 ? "s" : ""} évaluée${done > 1 ? "s" : ""}.`;
+  for (const id of ["run-missing", "run-all"]) $(id).disabled = false;
+  $("stop").hidden = true;
+  state.running = null;
+  renderAll();
+}
+
+$("run-missing").addEventListener("click", () => runQuestions(state.gold.filter((q) => !latestOf(q.id))));
+$("run-all").addEventListener("click", () => {
+  if (confirm(`Réévaluer les ${state.gold.length} questions ? Comptez environ 30 minutes sur ce poste. Les anciens résultats sont conservés.`)) runQuestions(state.gold);
+});
+$("stop").addEventListener("click", () => { state.stopRequested = true; $("progress").textContent = "Arrêt après la question en cours…"; });
+$("tab-gold").addEventListener("click", () => switchTab("gold"));
+$("tab-free").addEventListener("click", () => switchTab("free"));
+$("filter-category").addEventListener("change", renderList);
+$("filter-verdict").addEventListener("change", renderList);
+
+(async () => {
+  const goldResponse = await fetch("/api/gold");
+  state.gold = goldResponse.ok ? await goldResponse.json() : [];
+  for (const question of state.gold) state.goldById[question.id] = question;
+  $("filter-category").replaceChildren(el("option", { value: "" }, "Toutes les catégories"), ...CATEGORY_ORDER.filter((c) => state.gold.some((q) => q.category === c)).map((c) => el("option", { value: c }, CATEGORIES[c])));
+  await loadHistory();
+  renderAll();
+})();
+</script>
+</body>
+</html>
